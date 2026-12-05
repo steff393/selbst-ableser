@@ -60,7 +60,7 @@ func Decrypt(f *telegram.Frame, key [16]byte) Result {
 	if telegram.ManufacturerSpecificCI(f.CI) {
 		return Result{Outcome: OutcomeCleartext, Payload: f.Raw}
 	}
-	h, known := telegram.IdentifyTransportHeader(f.CI)
+	h, known := telegram.IdentifyTransportHeader(f.CI, f.Raw)
 	if !known {
 		return Result{Outcome: OutcomeUnsupportedTransport}
 	}
@@ -126,7 +126,7 @@ func Decrypt(f *telegram.Frame, key [16]byte) Result {
 // config-word offsets itself; every byte outside the cipher region is
 // copied through unchanged.
 func Encrypt(f *telegram.Frame, payload []byte, key [16]byte) ([]byte, error) {
-	h, known := telegram.IdentifyTransportHeader(f.CI)
+	h, known := telegram.IdentifyTransportHeader(f.CI, f.Raw)
 	if !known || !h.HasConfigWord {
 		return nil, fmt.Errorf("crypto: telegram has no encrypted region to re-encrypt")
 	}

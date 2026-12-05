@@ -3,6 +3,8 @@ package archive
 import (
 	"path/filepath"
 	"testing"
+
+	"selbst-ableser/internal/telegram"
 )
 
 func TestStats(t *testing.T) {
@@ -115,6 +117,37 @@ func TestDeleteRangeOnEmptyRangeDeletesNothing(t *testing.T) {
 	}
 	if len(remaining) != 1 {
 		t.Errorf("remaining = %+v, want the original entry untouched", remaining)
+	}
+}
+
+func TestDeleteEntriesRemovesOnlyTheGivenDaysOfOneMeter(t *testing.T) {
+	s := openTestStore(t)
+	for _, e := range []Entry{
+		{MeterID: "m1", Day: mustDay(t, "2025-01-01"), RawHex: "aa"},
+		{MeterID: "m1", Day: mustDay(t, "2025-01-02"), RawHex: "ab"},
+		{MeterID: "m1", Day: mustDay(t, "2025-01-03"), RawHex: "ac"},
+		{MeterID: "m2", Day: mustDay(t, "2025-01-02"), RawHex: "bb"},
+	} {
+		if _, err := s.InsertHistorical(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 2025-01-09 has no entry: not an error, just not counted
+	deleted, err := s.DeleteEntries("m1", []telegram.Day{mustDay(t, "2025-01-01"), mustDay(t, "2025-01-02"), mustDay(t, "2025-01-09")})
+	if err != nil {
+		t.Fatalf("DeleteEntries: %v", err)
+	}
+	if deleted != 2 {
+		t.Errorf("deleted = %d, want 2", deleted)
+	}
+
+	remaining, err := s.AllEntries()
+	if err != nil {
+		t.Fatalf("AllEntries: %v", err)
+	}
+	if len(remaining) != 2 || remaining[0].MeterID != "m2" || remaining[1].Day != mustDay(t, "2025-01-03") {
+		t.Fatalf("remaining = %+v, want m2's entry of the same day and m1's third day", remaining)
 	}
 }
 

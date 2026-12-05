@@ -102,3 +102,29 @@ func TestLVARLength(t *testing.T) {
 		}
 	}
 }
+
+// DIF 0x0F hands the rest of the payload to the manufacturer: the walk ends
+// there without an error and keeps the records before it, as it does
+// across a global readout request (0x7F) and a selection for readout
+// (data field 0x8), neither of which carries a value.
+func TestWalkRecordsSpecialFunctions(t *testing.T) {
+	payload := []byte{
+		0x7F,       // global readout request
+		0x08, 0x13, // selection for readout: no value
+		0x04, 0x13, 0x01, 0x02, 0x03, 0x04, // volume
+		0x0F, 0x01, 0x02, 0x03, // manufacturer-specific data to the end
+	}
+	records, err := walkRecords(payload)
+	if err != nil {
+		t.Fatalf("walkRecords: %v", err)
+	}
+	if len(records) != 3 {
+		t.Fatalf("got %d records, want 3: %+v", len(records), records)
+	}
+	if records[1].DIF != 0x04 || records[1].VIF != 0x13 {
+		t.Errorf("record 1 = %+v, want the volume", records[1])
+	}
+	if records[2].DIF != 0x0F || string(records[2].Data) != string([]byte{0x01, 0x02, 0x03}) {
+		t.Errorf("record 2 = %+v, want the manufacturer data", records[2])
+	}
+}

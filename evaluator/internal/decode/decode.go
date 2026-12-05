@@ -27,7 +27,7 @@ import (
 // the records it did get. The error is still worth surfacing then, since
 // it says why the search came up empty.
 func Standard(ci byte, raw []byte) (records []Record, ok bool, err error) {
-	h, known := telegram.IdentifyTransportHeader(ci)
+	h, known := telegram.IdentifyTransportHeader(ci, raw)
 	if !known {
 		return nil, false, nil
 	}

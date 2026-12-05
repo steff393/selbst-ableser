@@ -1,0 +1,170 @@
+{{/* The compact UVI (Building.UVICompact): only what § 6a Abs. 2 HeizkostenV requires — the month's
+     consumption, in kWh where it applies, and its comparison with the prior month, the same month a
+     year earlier and the average user, and the meter readings it was computed from. No year chart;
+     head, navigation, the readings table and the notes at the bottom are uvi.html's. */}}
+{{define "content"}}
+<div class="uvc">
+<div class="page-head">
+  <div>
+    <h1>Verbrauchsinformation</h1>
+    <p class="print-only print-subject">{{.UnitName}} · {{monthLabel .Month}}</p>
+  </div>
+  <button type="button" class="btn-secondary screen-only" id="uvi-print">Als PDF speichern</button>
+</div>
+
+<div class="uvi-nav" id="uvi-nav"
+     {{if .HasPrevMonth}}data-prev-month="{{.PrevLink}}"{{end}}
+     {{if .HasNextMonth}}data-next-month="{{.NextLink}}"{{end}}
+     {{if .HasPrevUnit}}data-prev-unit="{{.PrevUnitLink}}"{{end}}
+     {{if .HasNextUnit}}data-next-unit="{{.NextUnitLink}}"{{end}}>
+  <div class="uvi-nav-group">
+    <span class="uvi-nav-label">Wohnung</span>
+    {{if .HasPrevUnit}}<a class="uvi-nav-btn" href="{{.PrevUnitLink}}" aria-label="Vorherige Wohnung">&#9664;</a>{{else}}<span class="uvi-nav-btn disabled" aria-hidden="true">&#9664;</span>{{end}}
+    <span class="uvi-nav-value">{{.UnitName}}</span>
+    {{if .HasNextUnit}}<a class="uvi-nav-btn" href="{{.NextUnitLink}}" aria-label="Nächste Wohnung">&#9654;</a>{{else}}<span class="uvi-nav-btn disabled" aria-hidden="true">&#9654;</span>{{end}}
+  </div>
+  <div class="uvi-nav-group">
+    <span class="uvi-nav-label">Zeitraum</span>
+    {{if .HasPrevMonth}}<a class="uvi-nav-btn" href="{{.PrevLink}}" aria-label="Vormonat">&#9664;</a>{{else}}<span class="uvi-nav-btn disabled" aria-hidden="true">&#9664;</span>{{end}}
+    <span class="uvi-nav-value">{{monthLabel .Month}}</span>
+    {{if .HasNextMonth}}<a class="uvi-nav-btn" href="{{.NextLink}}" aria-label="Folgemonat">&#9654;</a>{{else}}<span class="uvi-nav-btn disabled" aria-hidden="true">&#9654;</span>{{end}}
+  </div>
+</div>
+
+{{if .Provisional}}<p class="flash">Vorläufig: {{monthLabel .Month}} ist noch nicht abgeschlossen{{if .DataUntil}}, Daten bis {{.DataUntil}}{{end}}. Die Werte ändern sich bis zum Monatsende. Mieter sehen den Monat erst ab dem 1. des Folgemonats.</p>{{end}}
+
+{{range .Kinds}}{{template "uvc-kind" .}}{{else}}
+<section class="card">
+  {{if .NoDataForMonth}}
+  <p>Für {{monthLabel .Month}} liegen für diese Wohnung keine Werte vor.</p>
+  <p class="hint">Nutzen Sie die Pfeile oben, um einen anderen Monat zu wählen.</p>
+  {{else}}
+  <p>Für diese Wohnung sind keine Zählerplätze hinterlegt.</p>
+  {{end}}
+</section>
+{{end}}
+
+{{if .AllReadings}}
+<section class="card">
+  <h2>Zählerstände</h2>
+  {{/* One row per meter, from its display to the figure above. Below 34rem every row becomes a small
+       block of its own (table.uvr in style.css), the data-label attributes name its figures there. */}}
+  <table class="list compact uvr" style="margin-bottom: 0;">
+    <thead>
+      <tr><th>Typ / Raum</th><th>Zähler</th><th>Stand</th><th>Differenz</th><th>Faktor</th><th>Verbrauch</th></tr>
+    </thead>
+    <tbody>
+    {{range .AllReadings}}
+    <tr>
+      <td class="uvr-what">{{kindLabel .Kind}}<span class="uvr-sub">{{.Room}}</span></td>
+      <td class="uvr-meter">{{.Current.Meter}}</td>
+      <td data-label="Stand">{{consumption .Kind .Current.Value}} {{unitLabel .Kind}}<span class="uvr-sub">{{day .Current.Day}}</span></td>
+      <td data-label="Differenz">{{consumption .Kind .RawConsumption}} {{unitLabel .Kind}}</td>
+      <td data-label="Faktor">{{factor .Factor}}</td>
+      <td data-label="Verbrauch">{{consumption .Kind .Consumption}} {{unitLabel .Kind}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+
+{{$allocator := false}}{{$heatMeter := false}}
+{{range .Kinds}}{{if isAllocator .Kind}}{{$allocator = true}}{{end}}{{if countsKWh .Kind}}{{$heatMeter = true}}{{end}}{{end}}
+<p class="disclaimer uvi-footnotes">Hinweise zur Verbrauchsinformation:<br>
+<sup>1</sup> Diese Verbrauchsinformation dient der Transparenz über den bisherigen Verbrauch. Sie
+stellt keine Abrechnung dar und begründet keinen Zahlungsanspruch.
+{{if and $allocator $heatMeter}}Der ausgewiesene Verbrauch in kWh basiert bei Heizkostenverteilern auf
+einer rechnerischen Umrechnung ihrer Einheiten; Wärmemengenzähler messen ihn direkt in kWh.
+{{else if $allocator}}Der ausgewiesene Verbrauch in
+kWh basiert auf einer rechnerischen Umrechnung von Heizkostenverteiler-Einheiten und dient der
+Verbrauchsinformation.
+{{else if $heatMeter}}Der ausgewiesene Heizungsverbrauch wird von Wärmemengenzählern direkt in kWh
+gemessen.
+{{end}}Maßgeblich für die Abrechnung ist die Jahresabrechnung.<br>
+<sup>2</sup> Rein informativ, ohne Einfluss auf die Abrechnung.</p>
+</div>
+
+<script>
+(function () {
+  var btn = document.getElementById('uvi-print');
+  if (btn) btn.addEventListener('click', function () { window.print(); });
+})();
+</script>
+<script>
+(function () {
+  var nav = document.getElementById('uvi-nav');
+  if (!nav) return;
+  document.addEventListener('keydown', function (e) {
+    var active = document.activeElement;
+    var tag = active && active.tagName ? active.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || (active && active.isContentEditable)) return;
+
+    var url = null;
+    if (e.key === 'ArrowLeft') url = nav.dataset.prevMonth;
+    else if (e.key === 'ArrowRight') url = nav.dataset.nextMonth;
+    else if (e.key === 'ArrowUp') url = nav.dataset.prevUnit;
+    else if (e.key === 'ArrowDown') url = nav.dataset.nextUnit;
+
+    if (url) {
+      e.preventDefault();
+      window.location.href = url;
+    }
+  });
+})();
+</script>
+{{end}}
+
+{{/* One kind's card: its figure, then the three comparisons. A figure in kWh where the kind has one
+     (heating, hot water), the kind's own unit otherwise (cold water). */}}
+{{define "uvc-kind"}}
+{{$kind := .Kind}}
+<section class="uvc-kind uvc-{{kindClass .Kind}}">
+  <div class="uvc-head">
+    <span class="uvc-icon">
+      {{if heating .Kind}}
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1c1.5 2 2.5 3.5 1 5.5-1 1.3.2 2 .2 2S11 7.5 11 5c1.5 1.7 2 3.3 2 5a5 5 0 1 1-10 0c0-2 1-3.7 2.3-5.2C6 6 6.7 6.5 7 6 7.7 5 7.2 3 8 1Z"/></svg>
+      {{else}}
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.5S3 7 3 10.2A5 5 0 0 0 13 10.2C13 7 8 1.5 8 1.5Z"/></svg>
+      {{end}}
+    </span>
+    <div>
+      <h2 class="uvc-name">{{kindLabel .Kind}}</h2>
+      {{if and .KWhApplicable (not (countsKWh $kind))}}<div class="uvc-sub">{{if isAllocator $kind}}aus {{consumption $kind .CurrentMonth.Consumption}} Einheiten umgerechnet{{else}}{{consumption $kind .CurrentMonth.Consumption}} {{unitLabel $kind}}{{end}}</div>{{end}}
+    </div>
+    <div class="uvc-value">{{if .KWhApplicable}}{{printf "%.0f" .KWh}}<small>kWh</small>{{else}}{{consumption $kind .CurrentMonth.Consumption}}<small>{{unitLabel $kind}}</small>{{end}}</div>
+  </div>
+  <div class="uvc-cmp">
+    <div class="uvc-c">
+      <div class="uvc-c-label">ggü. Vormonat</div>
+      {{if .PriorMonth}}
+      <div class="uvc-c-ref">{{if .KWhApplicable}}{{printf "%.0f" .PriorMonthKWh}} kWh{{else}}{{consumption $kind .PriorMonth.Consumption}} {{unitLabel $kind}}{{end}}</div>
+      {{if .PriorMonthPercentOK}}{{template "uvc-pill" .PriorMonthPercent}}{{end}}
+      {{else}}
+      <div class="uvc-c-ref">keine Werte</div>
+      {{end}}
+    </div>
+    <div class="uvc-c">
+      <div class="uvc-c-label">ggü. Vorjahresmonat</div>
+      {{if .PriorYearMonth}}
+      <div class="uvc-c-ref">{{if .KWhApplicable}}{{printf "%.0f" .PriorYearMonthKWh}} kWh{{else}}{{consumption $kind .PriorYearMonth.Consumption}} {{unitLabel $kind}}{{end}}</div>
+      {{if .PriorYearMonthPercentOK}}{{template "uvc-pill" .PriorYearMonthPercent}}{{end}}
+      {{else}}
+      <div class="uvc-c-ref">keine Werte</div>
+      {{end}}
+    </div>
+    <div class="uvc-c">
+      <div class="uvc-c-label">ggü. Durchschnittsnutzer</div>
+      {{if .ComparisonApplicable}}
+      {{$fmt := "%.3f statt %.3f m³/m²"}}{{if .KWhApplicable}}{{$fmt = "%.1f statt %.1f kWh/m²"}}{{end}}
+      <div class="uvc-c-ref">{{printf $fmt .ComparisonOwnPerM2 .ComparisonAvgPerM2 | comma}}</div>
+      {{template "uvc-pill" .ComparisonPercent}}
+      {{else}}
+      <div class="uvc-c-ref">keine Werte</div>
+      {{end}}
+    </div>
+  </div>
+</section>
+{{end}}
+
+{{define "uvc-pill"}}<span class="uvc-pill {{if ge . 0.5}}uvc-up{{else if le . -0.5}}uvc-down{{else}}uvc-none{{end}}">{{signedPercent .}}</span>{{end}}

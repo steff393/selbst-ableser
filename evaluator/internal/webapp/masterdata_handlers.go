@@ -273,9 +273,10 @@ func (a *App) renderMasterDataPage(w http.ResponseWriter, sess *access.Session, 
 }
 
 // handleBuildingSave replaces the installation-wide settings (FACH-06):
-// the building's name and the two informational kWh conversion factors,
+// the building's name, the two informational kWh conversion factors,
 // which the operator re-derives from the actual annual statement and
-// must be able to update without editing the file directly.
+// must be able to update without editing the file directly, and which
+// UVI form the tenants get.
 func (a *App) handleBuildingSave(w http.ResponseWriter, r *http.Request) {
 	sess := a.session(r)
 	if err := access.RequireOperator(sess); err != nil {
@@ -306,6 +307,7 @@ func (a *App) handleBuildingSave(w http.ResponseWriter, r *http.Request) {
 	md.Building.Name = r.PostFormValue("name")
 	md.Building.HeatingKWhPerUnit = heating
 	md.Building.HotWaterKWhPerM3 = hotWater
+	md.Building.UVICompact = r.PostFormValue("uvi_format") == "compact"
 
 	if err := a.Vault.Save(a.MasterDataPath, md); err != nil {
 		a.renderMasterDataTab(w, sess, md, tabBuilding, "Speichern fehlgeschlagen: "+err.Error())

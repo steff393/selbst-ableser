@@ -74,13 +74,18 @@ func usage() {
 }
 
 // versionLabel is buildinfo.Version with a stand-in for the one case that
-// carries no identification at all (a `go run`), so every caller — the
-// subcommand, the status endpoint, the overview page — says the same thing.
+// carries no identification at all (a `go run`), followed by the build time
+// where one was linked in, so every caller — the subcommand, the status
+// endpoint, the overview page — says the same thing.
 func versionLabel() string {
-	if v := buildinfo.Version(); v != "" {
-		return v
+	v := buildinfo.Version()
+	if v == "" {
+		v = "unbekannt"
 	}
-	return "unbekannt"
+	if b := buildinfo.Built(); b != "" {
+		v += " vom " + b
+	}
+	return v
 }
 
 // takeDirArg pulls the installation directory off the front of args and
@@ -553,8 +558,8 @@ func runNotificationLoop(app *webapp.App, mailer *notify.Mailer, auditLog *acces
 		// deliberately no separate, immediate "Störungsmeldung" alongside
 		// it (see notify's computeWeeklyStatus doc comment for why: without
 		// a per-day dedup, it re-sent every hour for as long as a problem
-		// persisted).
-		if _, err := notify.SendWeeklyStatus(mailer, auditLog, app.Store, app.Vault, now, silentMeterDays, cfg.Notify.OperatorEmail, false); err != nil {
+		// persisted). It also reminds of a backup older than three months.
+		if _, err := notify.SendWeeklyStatus(mailer, auditLog, app.Store, app.Vault, app.MasterDataPath, now, silentMeterDays, cfg.Notify.OperatorEmail, false); err != nil {
 			logger.Error("weekly status mail failed", "err", err)
 		}
 	}

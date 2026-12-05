@@ -242,7 +242,7 @@ func (a *App) handleNotifyTestWeekly(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mailer := a.mailer()
-	sent, err := notify.SendWeeklyStatus(mailer, a.Audit, a.Store, a.Vault, a.now(), silentThresholdDays, a.NotifyConfig.OperatorEmail, true)
+	sent, err := notify.SendWeeklyStatus(mailer, a.Audit, a.Store, a.Vault, a.MasterDataPath, a.now(), silentThresholdDays, a.NotifyConfig.OperatorEmail, true)
 	if err != nil {
 		data.TestFailed = true
 		data.TestResult = "Versand fehlgeschlagen: " + err.Error()

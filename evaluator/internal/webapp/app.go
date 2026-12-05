@@ -392,6 +392,7 @@ func (a *App) Routes() http.Handler {
 	mux.HandleFunc("GET /operator/readings", a.handleReadings)
 	mux.HandleFunc("GET /operator/readings/export", a.handleReadingsExport)
 	mux.HandleFunc("GET /operator/readings/keyday", a.handleReadingsKeyDay)
+	mux.HandleFunc("POST /operator/readings/delete", a.handleReadingsDelete)
 
 	mux.HandleFunc("GET /operator/audit", a.handleAuditLog)
 

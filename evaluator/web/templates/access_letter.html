@@ -8,15 +8,18 @@
 </div>
 
 <section class="card screen-only">
-  <form method="get" action="/operator/access/letters" class="form-row form-row-bottom">
+  {{/* The letters follow the selection at once: with a separate button, a changed selection over
+       unchanged letters could put the wrong code in a mailbox. autocomplete="off" keeps the browser
+       from restoring an old selection over the letters when going back. */}}
+  <form method="get" action="/operator/access/letters" class="form-row form-row-bottom" autocomplete="off">
     <label>Wohnung
-      <select name="unit">
+      <select name="unit" id="letter-unit">
         <option value="">Alle mit gültigem Zugang</option>
         {{range .Units}}<option value="{{.ID}}"{{if eq .ID $.Unit}} selected{{end}}>{{.Name}} ({{.ID}})</option>
         {{end}}
       </select>
     </label>
-    <button type="submit" class="btn-secondary">Anzeigen</button>
+    <noscript><button type="submit" class="btn-secondary">Anzeigen</button></noscript>
   </form>
   {{if not .AddressSet}}
   <p class="hint">Die Adresse auf dem Schreiben ist die, unter der Sie gerade angemeldet sind
@@ -92,6 +95,8 @@
 (function () {
   var btn = document.getElementById('letter-print');
   if (btn) btn.addEventListener('click', function () { window.print(); });
+  var unit = document.getElementById('letter-unit');
+  if (unit) unit.addEventListener('change', function () { unit.form.submit(); });
 })();
 </script>
 {{end}}

@@ -34,10 +34,24 @@
   <h2>Ausschnitt</h2>
   <form>
     <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-    <div class="form-row">
-      <label>Von <input type="date" name="from" required></label>
-      <label>Bis <input type="date" name="to" required></label>
+    {{/* Die Zeitraumauswahl der Seite Zählerstände: dieselben Schnellwahlen, ein geänderter Tag lädt die Seite
+         mit dem neuen Zeitraum, damit die passende Schnellwahl markiert ist. */}}
+    <div class="rd-bar" style="margin-bottom: 0;">
+      <nav class="rd-presets" aria-label="Zeitraum-Schnellauswahl">
+        {{range .Presets}}<a class="rd-preset{{if .Active}} on{{end}}" href="/operator/archive?from={{.From}}&amp;to={{.To}}"{{if .Active}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}
+      </nav>
+      <div class="rd-range">
+        <label>Von <input type="date" name="from" value="{{.Filter.From}}" required onchange="archiveRange(this.form)"></label>
+        <label>Bis <input type="date" name="to" value="{{.Filter.To}}" required onchange="archiveRange(this.form)"></label>
+      </div>
     </div>
+    <script>
+    function archiveRange(f) {
+      if (f.from.value && f.to.value) {
+        location.href = '/operator/archive?from=' + encodeURIComponent(f.from.value) + '&to=' + encodeURIComponent(f.to.value);
+      }
+    }
+    </script>
 
     <table class="kv" style="margin-top: 0.75rem;">
       <tr>

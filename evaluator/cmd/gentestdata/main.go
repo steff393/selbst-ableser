@@ -32,16 +32,28 @@ import (
 func main() {
 	dbPath := flag.String("db", "test/archive.db", "path to the archive.db to extend")
 	months := flag.Int("months", 1, "number of additional month-end periods to generate")
+	until := flag.String("until", "", "extend up to this month (YYYY-MM) instead of by -months; at most last month")
 	flag.Parse()
 
-	if err := run(*dbPath, *months); err != nil {
+	if err := run(*dbPath, *months, *until, time.Now()); err != nil {
 		fmt.Fprintln(os.Stderr, "gentestdata:", err)
 		os.Exit(1)
 	}
 }
 
-func run(dbPath string, months int) error {
-	if months < 1 {
+// run extends by months, or with until up to that month: the demo dataset is extended this way before a
+// release, month by month, rather than once far into the future - a reading dated after today would look wrong
+// everywhere it shows (last received, the month pages, the meter status).
+func run(dbPath string, months int, until string, now time.Time) error {
+	if until != "" {
+		u, err := time.ParseInLocation("2006-01", until, telegram.Local)
+		if err != nil {
+			return fmt.Errorf("-until %q: want YYYY-MM", until)
+		}
+		if !u.Before(time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, telegram.Local)) {
+			return fmt.Errorf("-until %s: at most last month, the current one isn't over yet", until)
+		}
+	} else if months < 1 {
 		return fmt.Errorf("-months must be at least 1")
 	}
 
@@ -57,6 +69,19 @@ func run(dbPath string, months int) error {
 	}
 	if len(entries) == 0 {
 		return fmt.Errorf("archive at %s is empty; nothing to extend", dbPath)
+	}
+	if until != "" {
+		latest := entries[0].Day
+		for _, e := range entries {
+			if latest.Before(e.Day) {
+				latest = e.Day
+			}
+		}
+		months = monthsUntil(string(latest)[:7], until)
+		if months < 1 {
+			fmt.Printf("gentestdata: %s already reaches %s\n", dbPath, string(latest)[:7])
+			return nil
+		}
 	}
 
 	byMeter := make(map[string][]archive.Entry)
@@ -91,6 +116,13 @@ func run(dbPath string, months int) error {
 	fmt.Printf("gentestdata: extended %s by %d month(s) across %d meters (%d entries inserted)\n",
 		dbPath, months, len(meterIDs), inserted)
 	return nil
+}
+
+// monthsUntil counts the months from "YYYY-MM" from to to, 0 or less when to isn't after from
+func monthsUntil(from, to string) int {
+	f, _ := time.Parse("2006-01", from)
+	t, _ := time.Parse("2006-01", to)
+	return (t.Year()-f.Year())*12 + int(t.Month()) - int(f.Month())
 }
 
 // zeroKey is safe here because every telegram in a gentestdata-built

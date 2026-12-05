@@ -26,6 +26,8 @@
   </div>
 </div>
 
+{{if .Provisional}}<p class="flash">Vorläufig: {{monthLabel .Month}} ist noch nicht abgeschlossen{{if .DataUntil}}, Daten bis {{.DataUntil}}{{end}}. Die Werte ändern sich bis zum Monatsende. Mieter sehen den Monat erst ab dem 1. des Folgemonats.</p>{{end}}
+
 {{range .Kinds}}
 {{$kind := .Kind}}
 <section class="card meterpoint">
@@ -81,10 +83,10 @@
        zu sagen als der Satz selbst. Als Absatz liest ihn außerdem ein
        Screenreader als Fließtext statt als Tabelle mit einer Zelle. */}}
   <p class="uvi-comparison">
-    Ihr aktueller Verbrauch von {{printf $ownFmt .ComparisonOwnPerM2}} liegt
+    Ihr aktueller Verbrauch von {{printf $ownFmt .ComparisonOwnPerM2 | comma}} liegt
     {{if ge .ComparisonPercent 0.0}}<span class="delta delta-up">{{printf "%.0f" (abs .ComparisonPercent)}} % über</span>
     {{else}}<span class="delta delta-down">{{printf "%.0f" (abs .ComparisonPercent)}} % unter</span>{{end}}
-    dem Verbrauch eines normierten Durchschnittsnutzers ({{printf $avgFmt .ComparisonAvgPerM2}}).
+    dem Verbrauch eines normierten Durchschnittsnutzers ({{printf $avgFmt .ComparisonAvgPerM2 | comma}}).
   </p>
   {{end}}
 
@@ -127,20 +129,21 @@
 {{if .AllReadings}}
 <section class="card">
   <h2>Zählerstände</h2>
-  <table class="list" style="margin-bottom: 0;">
+  {{/* One row per meter, from its display to the figure above. Below 34rem every row becomes a small
+       block of its own (table.uvr in style.css), the data-label attributes name its figures there. */}}
+  <table class="list compact uvr" style="margin-bottom: 0;">
     <thead>
-      <tr><th>Typ</th><th>Raum</th><th>Zähler</th><th>Zählerstand</th><th>Datum</th><th>Zählerstand davor</th><th>Datum davor</th></tr>
+      <tr><th>Typ / Raum</th><th>Zähler</th><th>Stand</th><th>Differenz</th><th>Faktor</th><th>Verbrauch</th></tr>
     </thead>
     <tbody>
     {{range .AllReadings}}
     <tr>
-      <td>{{kindLabel .Kind}}</td>
-      <td>{{.Room}}</td>
-      <td>{{.Current.Meter}}</td>
-      <td>{{consumption .Kind .Current.Value}} {{unitLabel .Kind}}</td>
-      <td>{{.Current.Day}}</td>
-      <td>{{if .Previous.Day}}{{consumption .Kind .Previous.Value}} {{unitLabel .Kind}}{{else}}<span class="hint">keine</span>{{end}}</td>
-      <td>{{if .Previous.Day}}{{.Previous.Day}}{{else}}–{{end}}</td>
+      <td class="uvr-what">{{kindLabel .Kind}}<span class="uvr-sub">{{.Room}}</span></td>
+      <td class="uvr-meter">{{.Current.Meter}}</td>
+      <td data-label="Stand">{{consumption .Kind .Current.Value}} {{unitLabel .Kind}}<span class="uvr-sub">{{day .Current.Day}}</span></td>
+      <td data-label="Differenz">{{consumption .Kind .RawConsumption}} {{unitLabel .Kind}}</td>
+      <td data-label="Faktor">{{factor .Factor}}</td>
+      <td data-label="Verbrauch">{{consumption .Kind .Consumption}} {{unitLabel .Kind}}</td>
     </tr>
     {{end}}
     </tbody>

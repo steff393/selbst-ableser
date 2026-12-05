@@ -86,6 +86,36 @@ func (s *Store) DeleteRange(from, to telegram.Day) (int64, error) {
 	return res.RowsAffected()
 }
 
+// DeleteEntries permanently removes one meter's entries on the given days,
+// in one transaction, and reports how many rows were actually removed — a
+// day without an entry is no error. Another of DATEN-06's manual-cleanup
+// paths, for the operator who looks at a meter's telegrams on the
+// Zählerstände page and removes exactly the ones shown there, one or all.
+func (s *Store) DeleteEntries(meterID string, days []telegram.Day) (int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	var deleted int64
+	for _, d := range days {
+		res, err := tx.Exec(`DELETE FROM telegrams WHERE meter_id = ? AND day = ?;`, meterID, string(d))
+		if err != nil {
+			return 0, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		deleted += n
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return deleted, nil
+}
+
 // PurgedMeter is one meter PurgeUnknownMeters removed, with how many
 // entries it had.
 type PurgedMeter struct {

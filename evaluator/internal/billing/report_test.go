@@ -375,6 +375,9 @@ func TestBuildUnitReport_AcceptanceScenario1(t *testing.T) {
 	if !k.KWhApplicable || k.KWh != 3*1.42 {
 		t.Errorf("KWh = %v (applicable=%v), want %v", k.KWh, k.KWhApplicable, 3*1.42)
 	}
+	if k.PriorMonthKWh != 10*1.42 {
+		t.Errorf("PriorMonthKWh = %v, want %v", k.PriorMonthKWh, 10*1.42)
+	}
 	if len(k.Readings) != 1 || k.Readings[0].Current.Value != 258 || k.Readings[0].Current.Day != mustDay(t, "2025-06-30") {
 		t.Errorf("Readings = %+v, want one entry with value 258 on 2025-06-30", k.Readings)
 	}

@@ -56,6 +56,10 @@ type buildingOverviewData struct {
 	HasPrevMonth bool
 	HasNextMonth bool
 
+	// Provisional and DataUntil as on a unit's page (uviPageData)
+	Provisional bool
+	DataUntil   string
+
 	// FirstUnitLink continues the same arrow navigation the unit pages
 	// use: the overview sits in front of the units, so its "next" step
 	// enters the first one (UI-02).
@@ -100,12 +104,19 @@ func (a *App) handleBuildingOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	target := a.today()
+	// Without a month it lands on the most recent completed one with data,
+	// like a unit's page, and on the running month only while no completed
+	// one has any.
+	today := a.today()
+	completed := lastCompletedDay(today)
+	target := today
 	if m := r.URL.Query().Get("month"); m != "" {
 		if d, err := telegram.ParseDay(m + "-01"); err == nil {
 			target = d
 		}
-	} else if latest, found, err := billingLatestAcrossUnits(a, md, target); err == nil && found {
+	} else if latest, found, err := billingLatestAcrossUnits(a, md, completed); err == nil && found {
+		target = latest
+	} else if latest, found, err := billingLatestAcrossUnits(a, md, today); err == nil && found {
 		target = latest
 	}
 
@@ -131,6 +142,12 @@ func (a *App) handleBuildingOverview(w http.ResponseWriter, r *http.Request) {
 		// be wrong here.
 		HasPrevMonth: true,
 		HasNextMonth: true,
+		Provisional:  completed.Before(target),
+	}
+	if data.Provisional {
+		if latest, found, err := billingLatestAcrossUnits(a, md, today); err == nil && found {
+			data.DataUntil = formatDay(latest)
+		}
 	}
 
 	if len(md.Units) > 0 {

@@ -49,6 +49,9 @@ func buildEncryptedTelegramHex(t *testing.T, key [16]byte, plaintext []byte) str
 	raw := []byte{byte(len(ciphertext) + 14), 0x44}
 	raw = append(raw, byte(m), byte(m>>8))
 	raw = append(raw, a[:]...)
+	// Status 0x18 as the real Qundis 40740558 sends it: a test device off
+	// any radiator, whose tamper protection has tripped (EN 13757-7:
+	// permanent and temporary error)
 	raw = append(raw, ver, med, 0x7A, acc, 0x18)
 	raw = append(raw, 0x20, byte(len(plaintext)/16)<<4|0x05) // fallback config-word reading -> mode 5
 	raw = append(raw, ciphertext...)

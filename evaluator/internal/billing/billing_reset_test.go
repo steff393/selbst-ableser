@@ -110,6 +110,25 @@ func TestFindBillingResetRefusesAForeignPeriod(t *testing.T) {
 	}
 }
 
+// TestFindBillingResetRefusesAnUnsetDueDate covers Engelmann water and heat
+// meters before their first due date: storage 1 holds a placeholder 0 and
+// the date record FF FF. Taking that 0 as the frozen value would close the
+// period on zero.
+func TestFindBillingResetRefusesAnUnsetDueDate(t *testing.T) {
+	key := [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+	store := testStore(t)
+	insertEntry(t, store, "90000001", mustDay(t, "2026-01-09"),
+		buildEncryptedTelegramHex(t, key, hcaPayloadWithReset(bcd3(95), bcd3(0), [2]byte{0xFF, 0xFF})))
+
+	_, ok, err := FindBillingReset(store, "90000001", key, mustDay(t, "2025-12-31"), 0)
+	if err != nil {
+		t.Fatalf("FindBillingReset: %v", err)
+	}
+	if ok {
+		t.Error("a frozen value beside an unset due date must not be used")
+	}
+}
+
 func TestFindBillingResetSearchesForwardOnly(t *testing.T) {
 	key := [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
 	store := testStore(t)

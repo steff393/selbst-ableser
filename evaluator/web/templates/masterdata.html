@@ -36,6 +36,13 @@
         geteilt durch die Warmwassermenge (m³), am besten gemittelt über mehrere Jahre. Ohne
         Abrechnung nach §9 HeizkostenV: 2,5 × (Warmwassertemperatur − 10) — bei 60 °C sind das
         125 (Standardwert), bei 55 °C 112,5.</span></label>
+      <label>Verbrauchsinformation <select name="uvi_format">
+          <option value="full"{{if not .Building.UVICompact}} selected{{end}}>Ausführlich</option>
+          <option value="compact"{{if .Building.UVICompact}} selected{{end}}>Kompakt</option>
+        </select>
+        <span class="sa-why">Ausführlich: mit Jahresverlauf und Zählerständen. Kompakt: nur die
+        gesetzlichen Mindestangaben nach §6a HeizkostenV — der Verbrauch des Monats und sein
+        Vergleich mit Vormonat, Vorjahresmonat und Durchschnittsnutzer.</span></label>
     </div>
     <button type="submit">Speichern</button>
   </form>

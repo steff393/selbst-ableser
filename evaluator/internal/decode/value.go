@@ -1,6 +1,9 @@
 package decode
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // Unit is the physical (or dimensionless) unit a decoded reading is
 // expressed in.
@@ -48,6 +51,7 @@ type Date struct {
 const (
 	vifHeatCostAllocator = 0x6E
 	vifVolumeLiters      = 0x13
+	vifEnergyKWh         = 0x06 // energy, 10^3 Wh
 	vifDateTypeG         = 0x6C
 
 	// vifEnhancedIdentification introduces a second, complete device
@@ -203,6 +207,8 @@ func readingFromRecord(r Record) (Reading, Field, bool) {
 	switch r.VIF {
 	case vifHeatCostAllocator:
 		unit = UnitHeatCostAllocator
+	case vifEnergyKWh:
+		unit = UnitKWh
 	case vifVolumeLiters:
 		unit = UnitLiters
 	default:
@@ -225,9 +231,9 @@ func readingFromRecord(r Record) (Reading, Field, bool) {
 	return Reading{Value: int64(value), Unit: unit}, Field{Data: r.Data, Encoding: enc}, true
 }
 
-// CurrentValue returns the live meter reading (heat-cost-allocator units or
-// water volume in liters), if the payload contains one of the value types
-// this system knows how to decode.
+// CurrentValue returns the live meter reading (heat-cost-allocator units,
+// heat energy in kWh, or water volume in liters), if the payload contains
+// one of the value types this system knows how to decode.
 func CurrentValue(records []Record) (Reading, bool, error) {
 	reading, _, found, err := valueRecordAtStorage(records, storageCurrent)
 	return reading, found, err
@@ -253,8 +259,13 @@ func BillingResetValue(records []Record) (Reading, bool, error) {
 // cannot read is reported as not found (see readingFromRecord). The error
 // stays in the signatures above so that a future failure mode does not
 // have to change every caller.
+//
+// The order of valueVIFs matters: a heat meter (Engelmann SensoStar)
+// carries both its energy and the volume of heating water that flowed
+// through it, and the energy is what it is read for. A water meter carries
+// no energy record, so it still finds its volume.
 func valueRecordAtStorage(records []Record, storage int) (Reading, Field, bool, error) {
-	for _, vif := range []byte{vifHeatCostAllocator, vifVolumeLiters} {
+	for _, vif := range valueVIFs {
 		if r, ok := findRecord(records, storage, vif); ok {
 			reading, field, ok := readingFromRecord(r)
 			return reading, field, ok, nil
@@ -262,6 +273,10 @@ func valueRecordAtStorage(records []Record, storage int) (Reading, Field, bool, 
 	}
 	return Reading{}, Field{}, false, nil
 }
+
+// valueVIFs are the value records valueRecordAtStorage looks for, in order
+// of preference.
+var valueVIFs = []byte{vifHeatCostAllocator, vifEnergyKWh, vifVolumeLiters}
 
 // encodeBCD is decodeBCD's inverse: packs v into length bytes of packed
 // BCD, least significant byte first.
@@ -296,7 +311,10 @@ func encodeUintLE(v uint64, length int) ([]byte, error) {
 }
 
 // BillingResetDate returns the calendar date of the last billing-period
-// reset, if the payload contains one.
+// reset, if the payload contains one. A date record that holds no valid
+// date is reported with an error: devices send one before their first due
+// date was ever set (Engelmann Waterstar M FF FF, SensoStar 00 00), and the
+// value frozen next to it is then no reading either.
 func BillingResetDate(records []Record) (Date, bool, error) {
 	r, ok := findRecord(records, storageBillingReset, vifDateTypeG)
 	if !ok {
@@ -331,6 +349,12 @@ func decodeUintLE(data []byte) uint64 {
 // decodeDateG decodes a type G (date-only) value: 2 bytes, day and month in
 // the low bits of each byte, a two-digit year split across the high bits of
 // both.
+//
+// The bit fields can hold dates that do not exist, and devices use exactly
+// those to say "no date": FF FF reads as day 31 of month 15 in year 127,
+// 00 00 as day 0 of month 0. EN 13757-3 allows years 0-99 only. Anything
+// that is not a real calendar day is an error rather than a Date, so no
+// caller can compare or display it as one.
 func decodeDateG(data []byte) (Date, error) {
 	if len(data) != 2 {
 		return Date{}, fmt.Errorf("decode: type G date needs 2 bytes, got %d", len(data))
@@ -339,5 +363,13 @@ func decodeDateG(data []byte) (Date, error) {
 	day := int(d0 & 0x1F)
 	month := int(d1 & 0x0F)
 	year := int((d0&0xE0)>>5) | int((d1&0xF0)>>1)
+	if year > 99 || month < 1 || month > 12 || day < 1 || day > daysIn(month, 2000+year) {
+		return Date{}, fmt.Errorf("decode: type G date %02X %02X is not a valid date", d0, d1)
+	}
 	return Date{Day: day, Month: month, Year: 2000 + year}, nil
+}
+
+// daysIn returns the number of days in month of year.
+func daysIn(month, year int) int {
+	return time.Date(year, time.Month(month)+1, 0, 0, 0, 0, 0, time.UTC).Day()
 }

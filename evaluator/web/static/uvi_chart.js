@@ -22,7 +22,7 @@ window.SAUviChart = (function () {
   // sends the decimal count with the data so the chart and the table
   // beneath it can never disagree about precision.
   function fmt(v, decimals) {
-    return v.toFixed(typeof decimals === "number" ? decimals : 1);
+    return v.toFixed(typeof decimals === "number" ? decimals : 1).replace(".", ",");
   }
 
   // axisDecimals picks the precision for gridline labels from the axis

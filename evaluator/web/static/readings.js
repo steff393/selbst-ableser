@@ -1,9 +1,13 @@
-// Zählerstände page: a meter list on the left, the selected meter's
-// archived readings on the right — current value, value over time, the
-// derived daily increase, RSSI over time, and the telegram list. Only
+// Zählerstände page: a meter list on the left; on the right, while no meter
+// is selected, an overview table of every meter in the list (last value,
+// difference over the range, factor, rated difference), and otherwise the
+// selected meter's archived readings — current value, value over time, the
+// derived daily increase, RSSI over time, and the telegram list. ← and →
+// step through the list, ← from its first meter back to the overview. Only
 // Von/Bis reload the page (they decide what was fetched and decrypted
 // server-side, see readings_handler.go); search, type filter and meter
-// selection run against the already-loaded rows.
+// selection run against the already-loaded rows, and the selection and type
+// filter survive a Von/Bis change through the URL.
 //
 // Every number shown is either an archived entry's decoded value or RSSI
 // as the server sent it, or — marked "abgeleitet" on the page — a plain
@@ -39,11 +43,23 @@
     m.rows.push(r);
     if (r.evaluable && !m.unit) m.unit = r.value_unit;
   });
-  meters.forEach(function (m) {
+  meters.forEach(prepare);
+  var typeCounts, typeList;
+  countTypes();
+
+  // prepare derives everything else from a meter's rows — again after some
+  // of them were deleted.
+  function prepare(m) {
     m.rows.sort(function (a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : 0; });
     m.ok = m.rows.filter(function (r) { return r.evaluable; });
     m.breaks = findBreaks(m.ok);
-  });
+    m.period = periodGain(m);
+  }
+  function countTypes() {
+    typeCounts = {};
+    meters.forEach(function (m) { var t = m.s.device_type || "?"; typeCounts[t] = (typeCounts[t] || 0) + 1; });
+    typeList = Object.keys(typeCounts).sort();
+  }
 
   // findBreaks decides, for each pair of consecutive entries with a value,
   // whether the series breaks between them: breaks[i] describes the gap
@@ -97,8 +113,27 @@
     m.breaks.forEach(function (b) { if (b) c[b.kind]++; });
     return c;
   }
+  // periodGain is what the meter counted from its first to its last entry
+  // with a value in the range: the sum of its increments, and only if every
+  // one of them exists (gain null otherwise, gap saying why).
+  function periodGain(m) {
+    var ok = m.ok, first = ok[0], last = ok[ok.length - 1];
+    var days = first ? dayNum(last.day) - dayNum(first.day) : 0;
+    var gain = !first || days === 0 ? null : 0;
+    for (var i = 1; gain !== null && i < ok.length; i++) {
+      var inc = increment(m, i);
+      gain = inc === null ? null : gain + inc;
+    }
+    var bc = breakCounts(m);
+    return {
+      first: first, last: last, days: days, gain: gain,
+      gap: gain !== null ? "" : bc.drop ? "Rückgang dazwischen" : bc.reset ? "Stichtag ohne Wert am Stichtag" : "zu wenige Werte"
+    };
+  }
 
-  var state = { q: "", types: null, sel: null };
+  // types: the type chips switched on; none switched on means no type filter
+  var state = { q: "", types: {}, sel: null };
+  function typeFilterOn() { return Object.keys(state.types).length > 0; }
 
   // ---- formatting ----
 
@@ -146,7 +181,7 @@
   function visibleMeters() {
     var q = state.q.trim().toLowerCase();
     return meters.filter(function (m) {
-      if (state.types && !state.types[m.s.device_type || "?"]) return false;
+      if (typeFilterOn() && !state.types[m.s.device_type || "?"]) return false;
       if (!q) return true;
       var s = m.s;
       return (s.unit_name + " " + s.room + " " + s.meter_point_id + " " + s.meter_id + " " + s.device_type).toLowerCase().indexOf(q) !== -1;
@@ -182,9 +217,15 @@
     return '<svg width="' + w + '" height="' + h + '" aria-hidden="true"><path d="' + d + '" fill="none" stroke="' + colorOf(m.s.device_type) + '" stroke-width="1.4"/></svg>';
   }
 
+  function listedMeters() { return visibleMeters().sort(compareMeters); }
+
   function renderList() {
-    var list = visibleMeters().sort(compareMeters);
+    var list = listedMeters();
     var html = "", lastGroup = null;
+    if (meters.length) {
+      html += '<button type="button" class="rd-item rd-ov-item' + (state.sel ? "" : " on") + '" data-id="">Übersicht <span class="rd-faint">' +
+        list.length + " Zähler</span></button>";
+    }
     list.forEach(function (m) {
       var s = m.s, g = groupKey(s);
       if (g !== lastGroup) {
@@ -201,38 +242,49 @@
         '<span class="rd-sub"><span class="rd-mono">' + esc(s.meter_id) + "</span>" + sparkline(m) + "</span></button>";
     });
     var el = document.getElementById("rd-list");
-    el.innerHTML = html || '<div class="rd-group">' + (meters.length ? "Keine Treffer" : "Keine Telegramme im Zeitraum") + "</div>";
+    el.innerHTML = html + (list.length ? "" : '<div class="rd-group">' + (meters.length ? "Keine Treffer" : "Keine Telegramme im Zeitraum") + "</div>");
     el.querySelectorAll(".rd-item").forEach(function (b) {
-      b.addEventListener("click", function () { select(b.getAttribute("data-id")); });
+      b.addEventListener("click", function () { select(b.getAttribute("data-id") || null); });
     });
     updateExportLink(list);
   }
 
+  // revealSelected scrolls the list, and only the list, just far enough to
+  // show the selected entry — after a step with ← or → it may be out of view.
+  function revealSelected() {
+    var el = document.getElementById("rd-list"), item = el.querySelector(".rd-item.on");
+    if (!item) return;
+    var lr = el.getBoundingClientRect(), ir = item.getBoundingClientRect();
+    var head = item.previousElementSibling && item.previousElementSibling.classList.contains("rd-group") ? item.previousElementSibling.offsetHeight : 0;
+    if (ir.top - head < lr.top) el.scrollTop -= lr.top - ir.top + head;
+    else if (ir.bottom > lr.bottom) el.scrollTop += ir.bottom - lr.bottom;
+  }
+
+  // Every chip starts off, which filters nothing; switching chips on narrows
+  // the list to those types.
   function renderTypeChips() {
-    var counts = {};
-    meters.forEach(function (m) { var t = m.s.device_type || "?"; counts[t] = (counts[t] || 0) + 1; });
-    var types = Object.keys(counts).sort();
     var el = document.getElementById("rd-typechips");
-    if (types.length < 2) { el.innerHTML = ""; return; }
-    el.innerHTML = types.map(function (t) {
-      var on = !state.types || state.types[t];
-      return '<button type="button" class="rd-chip' + (on ? " on" : "") + '" data-t="' + esc(t) + '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(t) + " " + counts[t] + "</button>";
+    if (typeList.length < 2) { el.innerHTML = ""; return; }
+    el.innerHTML = typeList.map(function (t) {
+      var on = !!state.types[t];
+      return '<button type="button" class="rd-chip' + (on ? " on" : "") + '" data-t="' + esc(t) + '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(t) + " " + typeCounts[t] + "</button>";
     }).join("");
     el.querySelectorAll(".rd-chip").forEach(function (b) {
       b.addEventListener("click", function () {
-        var cur = {};
-        types.forEach(function (t) { if (!state.types || state.types[t]) cur[t] = true; });
         var t = b.getAttribute("data-t");
-        if (cur[t]) delete cur[t]; else cur[t] = true;
-        state.types = Object.keys(cur).length === types.length ? null : cur;
+        if (state.types[t]) delete state.types[t]; else state.types[t] = true;
+        syncParams();
         renderTypeChips();
         renderList();
+        if (!state.sel) renderDetail();
       });
     });
   }
 
   // The export follows the list: no meter parameter while nothing narrows
-  // it, the exact visible meters otherwise.
+  // it, the exact visible meters otherwise. Its path is the one the page
+  // was rendered with.
+  var exportPath = new URL(document.getElementById("readings-export-link").href).pathname;
   function updateExportLink(list) {
     var params = new URLSearchParams();
     params.set("from", range.from);
@@ -240,24 +292,46 @@
     if (list.length !== meters.length) {
       list.forEach(function (m) { params.append("meter", m.s.meter_id); });
     }
-    document.getElementById("readings-export-link").href = "/operator/readings/export?" + params.toString();
+    document.getElementById("readings-export-link").href = exportPath + "?" + params.toString();
   }
 
+  // syncParams writes the selected meter and the type filter into the URL,
+  // the Von/Bis form and the quick picks, so they survive a range change.
+  function syncParams() {
+    var vals = { sel: state.sel || "", typ: Object.keys(state.types).sort().join(",") };
+    function apply(u) {
+      Object.keys(vals).forEach(function (k) { if (vals[k]) u.searchParams.set(k, vals[k]); else u.searchParams.delete(k); });
+      return u.toString();
+    }
+    window.history.replaceState(null, "", apply(new URL(window.location.href)));
+    Object.keys(vals).forEach(function (k) {
+      var hidden = document.getElementById("rd-param-" + k);
+      if (hidden) { hidden.value = vals[k]; hidden.disabled = !vals[k]; }
+    });
+    document.querySelectorAll(".rd-presets:not(.rd-csv) .rd-preset").forEach(function (a) {
+      a.href = apply(new URL(a.href));
+    });
+  }
+
+  // select shows meter id, or the overview for null
   function select(id) {
     state.sel = id;
-    var url = new URL(window.location.href);
-    url.searchParams.set("sel", id);
-    window.history.replaceState(null, "", url.toString());
-    // Keep the selected meter across a Von/Bis change or a quick-pick range.
-    var hidden = document.getElementById("rd-meter-param");
-    if (hidden) hidden.value = id;
-    document.querySelectorAll(".rd-presets:not(.rd-csv) .rd-preset").forEach(function (a) {
-      var u = new URL(a.href);
-      u.searchParams.set("sel", id);
-      a.href = u.toString();
-    });
+    syncParams();
     renderList();
     renderDetail();
+  }
+
+  // step moves the selection by dir (±1) through the list as it stands,
+  // the overview counting as the place before its first meter. A selected
+  // meter the search or type filter hides counts as that place, too.
+  function step(dir) {
+    var list = listedMeters(), i = -1;
+    list.forEach(function (m, k) { if (m.s.meter_id === state.sel) i = k; });
+    var j = i === -1 && dir < 0 ? -1 : i + dir;
+    if (j >= list.length || (j === -1 && !state.sel)) return false;
+    select(j === -1 ? null : list[j].s.meter_id);
+    revealSelected();
+    return true;
   }
 
   // ---- charts ----
@@ -322,13 +396,13 @@
     });
     if (!anyBreak) {
       o.push('<defs><linearGradient id="rd-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="' + col + '" stop-opacity=".22"/><stop offset="1" stop-color="' + col + '" stop-opacity="0"/></linearGradient></defs>');
-      o.push('<path class="rd-fade" fill="url(#rd-area)" d="M' + sc.X(ok[0].day) + "," + (MT + ph) + ok.map(function (r) { return "L" + sc.X(r.day).toFixed(1) + "," + Y(r.value).toFixed(1); }).join("") + "L" + sc.X(ok[ok.length - 1].day) + "," + (MT + ph) + 'Z"/>');
+      o.push('<path fill="url(#rd-area)" d="M' + sc.X(ok[0].day) + "," + (MT + ph) + ok.map(function (r) { return "L" + sc.X(r.day).toFixed(1) + "," + Y(r.value).toFixed(1); }).join("") + "L" + sc.X(ok[ok.length - 1].day) + "," + (MT + ph) + 'Z"/>');
     }
-    o.push('<path class="rd-draw" d="' + path + '" fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linejoin="round" pathLength="1000"/>');
+    o.push('<path d="' + path + '" fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linejoin="round"/>');
     var rad = ok.length > 60 ? 2 : 3.2;
     ok.forEach(function (r) {
       var corr = r.rssi === CORRECTION_RSSI;
-      o.push('<circle class="rd-fade" cx="' + sc.X(r.day).toFixed(1) + '" cy="' + Y(r.value).toFixed(1) + '" r="' + (corr ? 5 : rad) + '" fill="' + (corr ? "var(--surface)" : col) + '"' + (corr ? ' stroke="var(--chart-7)" stroke-width="2.5"' : "") + "/>");
+      o.push('<circle cx="' + sc.X(r.day).toFixed(1) + '" cy="' + Y(r.value).toFixed(1) + '" r="' + (corr ? 5 : rad) + '" fill="' + (corr ? "var(--surface)" : col) + '"' + (corr ? ' stroke="var(--chart-7)" stroke-width="2.5"' : "") + "/>");
     });
     m.rows.forEach(function (r) {
       if (!r.evaluable) o.push('<rect x="' + (sc.X(r.day) - 2.5) + '" y="' + (MT + ph - 8) + '" width="5" height="5" fill="none" stroke="var(--warning)" stroke-width="1.5"/>');
@@ -368,7 +442,7 @@
         o.push('<text x="' + (xa + xb) / 2 + '" y="' + (v.d === null ? top + ph - 3 : top + ph - h - 3) + '" font-size="12" text-anchor="middle" fill="' + (reset ? "var(--chart-7)" : dropColor(m)) + '">' + (reset ? "↺" : "↓") + "</text>");
         if (v.d === null) return;
       }
-      o.push('<rect class="rd-grow" x="' + (xa + 1) + '" y="' + (top + ph - h) + '" width="' + w + '" height="' + Math.max(0.5, h) + '" rx="1.5" fill="var(--chart-7)" opacity=".75" data-iv="' + i + '" style="transform-origin:0 ' + (top + ph) + "px;animation-delay:" + (i / iv.length * 0.5).toFixed(2) + 's"/>');
+      o.push('<rect x="' + (xa + 1) + '" y="' + (top + ph - h) + '" width="' + w + '" height="' + Math.max(0.5, h) + '" rx="1.5" fill="var(--chart-7)" opacity=".75" data-iv="' + i + '"/>');
     });
     o.push('<line x1="' + ML + '" x2="' + (W - MR) + '" y1="' + (top + ph) + '" y2="' + (top + ph) + '" stroke="var(--chart-axis)"/></svg>');
     return o.join("");
@@ -383,6 +457,11 @@
     [-100, -90, -80, -70, -60].forEach(function (v) { o.push(gridLine(Y(v)) + text(ML - 8, Y(v), String(v), "end", ' dominant-baseline="middle"')); });
     o.push(yTitle(top + ph / 2, "dBm"));
     xAxis(o, sc, H);
+    // A day whose telegram reports an error: a red bar across the plot,
+    // behind the RSSI line. Which error it is, wmbusmeters can tell (↗).
+    m.rows.forEach(function (r) {
+      if (r.error) o.push('<rect x="' + (sc.X(r.day) - 1.5).toFixed(1) + '" y="' + top + '" width="3" height="' + ph + '" fill="var(--danger)" opacity=".55"><title>' + esc(fmtDay(r.day) + ": Fehler gemeldet") + "</title></rect>");
+    });
     if (real.length > 1) {
       o.push('<path d="' + real.map(function (r, i) { return (i ? "L" : "M") + sc.X(r.day).toFixed(1) + "," + Y(r.rssi).toFixed(1); }).join("") + '" fill="none" stroke="var(--chart-1)" stroke-width="1.4" opacity=".5"/>');
     }
@@ -395,24 +474,78 @@
 
   // ---- detail ----
 
+  var DERIVED = '<span class="rd-derived" title="Aus zwei Archiveinträgen berechnet, kein Wert aus einem Telegramm">abgeleitet</span>';
+
+  // ---- overview ----
+
+  function fmtFactor(f) { return String(f).replace(".", ","); }
+
+  // The overview: one row per meter in the list, grouped like it — the
+  // table the UVI shows under its figures, but over the range above and
+  // for every meter at once. Differenz is periodGain; Verbrauch is that
+  // times the master-data factor (1 where none was entered, as billing
+  // counts it). A meter outside the master data has no factor and so no
+  // Verbrauch.
+  function renderOverview(el) {
+    if (!meters.length) {
+      el.innerHTML = '<div class="card"><p class="hint">Im gewählten Zeitraum ist kein Telegramm archiviert.</p></div>';
+      return;
+    }
+    var list = listedMeters(), html = "", lastGroup = null;
+    list.forEach(function (m) {
+      var s = m.s, g = groupKey(s), p = m.period, assigned = isAssigned(s);
+      if (g !== lastGroup) {
+        html += '<tr class="rd-ov-group' + (assigned ? "" : " rd-group-unk") + '"><td colspan="6">' + (assigned ? esc(s.unit_name) : "Nicht in den Stammdaten") + "</td></tr>";
+        lastGroup = g;
+      }
+      var stand = p.last
+        ? esc(fmtVal(m, p.last.value)) + '<span class="rd-ov-sub">' + fmtDay(p.last.day) + "</span>"
+        : '<span class="rd-st na">' + (assigned ? "nicht dekodierbar" : "kein Schlüssel") + "</span>";
+      var diff = p.gain === null
+        ? (p.last ? '<span class="rd-muted" title="Keine Differenz: ' + esc(p.gap) + '">–</span><span class="rd-ov-sub">' + esc(p.gap) + "</span>" : "–")
+        : esc(fmtVal(m, p.gain)) + '<span class="rd-ov-sub">seit ' + fmtDay(p.first.day) + "</span>";
+      var factor = !assigned ? "–"
+        : s.factor ? fmtFactor(s.factor)
+        : '<span class="rd-muted" title="Kein Faktor in den Stammdaten, gerechnet wird mit 1">1</span>';
+      var rated = "–";
+      if (assigned && p.gain !== null) {
+        var v = p.gain * (s.factor || 1);
+        rated = esc(fmtVal(m, isWater(m) ? v : Math.round(v)));
+      }
+      html += '<tr class="rd-ov-row" data-id="' + esc(s.meter_id) + '">' +
+        '<td><span class="rd-ov-what">' + badge(s) + " " + (assigned ? esc(s.room) + " <small>" + esc(s.meter_point_id) + "</small>" : "<em>unbekannt</em>") + "</span></td>" +
+        '<td class="rd-mono">' + esc(s.meter_id) + "</td>" +
+        '<td class="num">' + stand + "</td>" +
+        '<td class="num">' + diff + "</td>" +
+        '<td class="num">' + factor + "</td>" +
+        '<td class="num"><b>' + rated + "</b></td></tr>";
+    });
+    el.innerHTML =
+      '<div class="card rd-panel"><h2>Übersicht <span class="rd-faint">' + fmtDay(range.from) + " – " + fmtDay(range.to) + " · " + list.length + " Zähler</span></h2>" +
+      '<p class="hint">Je Zähler der letzte Stand im Zeitraum, die Differenz seit dem ersten Eintrag mit Wert im Zeitraum und diese mal Faktor ' + DERIVED +
+      " — keine Verbrauchsberechnung, die macht die UVI. Zeile anklicken oder → für die Einzelansicht.</p>" +
+      (list.length
+        ? '<div class="rd-ov-wrap"><table class="list rd-ov"><thead><tr><th>Typ / Raum</th><th>Zähler</th><th class="num">Stand</th><th class="num">Differenz</th><th class="num">Faktor</th><th class="num">Verbrauch</th></tr></thead><tbody>' + html + "</tbody></table></div>"
+        : '<p class="hint">Keine Treffer.</p>') +
+      "</div>";
+    el.querySelectorAll("tr.rd-ov-row").forEach(function (tr) {
+      tr.addEventListener("click", function () { select(tr.getAttribute("data-id")); revealSelected(); });
+    });
+  }
+
+  // ---- detail ----
+
   function renderDetail() {
     var el = document.getElementById("rd-detail");
     var m = meterByID[state.sel];
     if (!m) {
-      el.innerHTML = '<div class="card"><p class="hint">' + (meters.length ? "Links einen Zähler auswählen." : "Im gewählten Zeitraum ist kein Telegramm archiviert.") + "</p></div>";
+      renderOverview(el);
       return;
     }
     var s = m.s, es = m.rows, ok = m.ok, sc = xScale();
     var last = es[es.length - 1], lastOk = ok[ok.length - 1], firstOk = ok[0];
     var bc = breakCounts(m);
-    var spanDays = firstOk && lastOk ? dayNum(lastOk.day) - dayNum(firstOk.day) : 0;
-    // The period's total is the sum of its increments — and only exists if
-    // every one of them does.
-    var gain = !firstOk || spanDays === 0 ? null : 0;
-    for (var gi = 1; gain !== null && gi < ok.length; gi++) {
-      var inc = increment(m, gi);
-      gain = inc === null ? null : gain + inc;
-    }
+    var spanDays = m.period.days, gain = m.period.gain;
     var okIndex = {};
     ok.forEach(function (r, i) { okIndex[r.day] = i; });
     var rs = es.filter(function (r) { return r.rssi !== CORRECTION_RSSI; }).map(function (r) { return r.rssi; });
@@ -428,11 +561,11 @@
     if (bc.drop) pills.push('<span class="rd-pill' + (isAssigned(s) ? " bad" : "") + '">' + bc.drop + "× Rückgang" + (isAssigned(s) ? (s.freeze_month ? " außerhalb des Stichtags" : " — Zähler ohne Stichtag") + ", unplausibel" : "") + "</span>");
     if (!isAssigned(s)) pills.push('<span class="rd-pill bad">nicht in den Stammdaten</span>');
 
-    var derived = '<span class="rd-derived" title="Aus zwei Archiveinträgen berechnet, kein Wert aus einem Telegramm">abgeleitet</span>';
+    var derived = DERIVED;
     var hero =
       '<div class="rd-hero">' +
       '<div class="main"><div class="l">Zählerstand</div><div class="v">' + (lastOk ? esc(fmtVal(m, lastOk.value)) : "–") + '</div><div class="s">' + (lastOk ? "Telegramm vom " + fmtDay(lastOk.day) + ", " + esc(timeOf(lastOk)) + " Uhr" : "kein auswertbares Telegramm") + "</div></div>" +
-      '<div><div class="l">Im Zeitraum</div><div class="v">' + (gain === null ? "–" : "+ " + esc(fmtVal(m, gain))) + '</div><div class="s">' + (gain === null ? (bc.drop ? "Rückgang dazwischen" : bc.reset ? "Stichtag ohne Wert am Stichtag" : "zu wenige Werte") : "seit " + fmtDay(firstOk.day) + (bc.reset ? ", über den Stichtag" : "")) + " " + derived + "</div></div>" +
+      '<div><div class="l">Im Zeitraum</div><div class="v">' + (gain === null ? "–" : "+ " + esc(fmtVal(m, gain))) + '</div><div class="s">' + (gain === null ? m.period.gap : "seit " + fmtDay(firstOk.day) + (bc.reset ? ", über den Stichtag" : "")) + " " + derived + "</div></div>" +
       '<div><div class="l">Ø je Tag</div><div class="v">' + (gain === null ? "–" : isWater(m) ? fmtInt(Math.round(gain / spanDays)) + " l" : fmtDecimal(gain / spanDays)) + '</div><div class="s">' + (gain === null ? "" : "über " + spanDays + " Tage ") + derived + "</div></div>" +
       '<div><div class="l">Empfang</div><div class="v' + (rsMin !== null && rsMin < WEAK_RSSI ? " weak" : "") + '">' + (rsAvg === null ? "–" : rsAvg + " dBm") + '</div><div class="s">' + (rsAvg === null ? "" : "Ø · von " + rsMin + " bis " + rsMax) + "</div></div>" +
       "</div>";
@@ -453,7 +586,9 @@
       return '<tr data-day="' + esc(r.day) + '"><td>' + fmtDay(r.day) + "</td><td>" + (corr ? "—" : esc(timeOf(r))) + '</td><td class="num">' +
         (corr ? '<span class="rd-st corr" title="Über „Einzelnen Zählerstand korrigieren“ nachträglich geändert">Korrektur</span>' : r.rssi) + '</td><td class="num">' +
         (r.evaluable ? esc(fmtVal(m, r.value)) : '<span class="rd-st na">' + (isAssigned(s) ? "nicht dekodierbar" : "kein Schlüssel") + "</span>") + '</td><td class="num' + (brk && brk.kind === "drop" && isAssigned(s) ? " neg" : "") + '">' +
-        deltaCell + '</td><td><a href="' + esc(r.decode_url) + '" target="_blank" rel="noopener" class="analyze-link" title="Zur Prüfung bei wmbusmeters.org öffnen" aria-label="Zur Prüfung bei wmbusmeters.org öffnen">↗</a></td></tr>';
+        deltaCell + '</td><td class="rd-acts"><a href="' + esc(r.decode_url) + '" target="_blank" rel="noopener" class="analyze-link" title="Zur Prüfung bei wmbusmeters.org öffnen" aria-label="Zur Prüfung bei wmbusmeters.org öffnen">↗</a>' +
+        (del ? '<button type="button" class="rd-del" data-day="' + esc(r.day) + '" title="Dieses Telegramm löschen" aria-label="Telegramm vom ' + fmtDay(r.day) + ' löschen">' + TRASH + "</button>" : "") +
+        "</td></tr>";
     }).reverse().join("");
 
     el.innerHTML =
@@ -465,13 +600,83 @@
       (vc ? vc.svg : '<p class="hint">Kein Eintrag mit Wert im Zeitraum.</p>') +
       (iv.length ? '<h3 class="rd-h3">Zuwachs je Tag ' + derived + '</h3><p class="hint">Differenz zweier aufeinanderfolgender Einträge durch die Tage dazwischen — keine Verbrauchsberechnung (die macht die UVI). ↺ Stichtag laut Stammdaten: danach ab 0 gezählt; ohne Wert vom Stichtag selbst bleibt die Lücke leer. ↓ Rückgang: keine Differenz.</p>' + incrementChart(m, sc, iv) : "") +
       "</div>" +
-      '<div class="card rd-panel"><h2>Empfangsstärke</h2><p class="hint">RSSI je Telegramm; rot hinterlegt: unter ' + WEAK_RSSI + " dBm, der Empfang wird knapp.</p>" + rssiChart(m, sc) + "</div>" +
-      '<div class="card rd-panel"><h2>Telegramme <span class="rd-faint">' + es.length + '</span></h2><p class="hint">Neueste zuerst. ↗ öffnet das Telegramm bei wmbusmeters.org, um seinen vollständigen Inhalt anzusehen.</p>' +
+      '<div class="card rd-panel"><h2>Empfangsstärke</h2><p class="hint">RSSI je Telegramm; rot hinterlegt: unter ' + WEAK_RSSI + " dBm, der Empfang wird knapp" + (es.some(function (r) { return r.error; }) ? "; roter Balken: der Zähler meldet an diesem Tag einen Fehler" : "") + ".</p>" + rssiChart(m, sc) + "</div>" +
+      '<div class="card rd-panel"><h2>Telegramme <span class="rd-faint">' + es.length + "</span>" +
+      (del ? '<button type="button" class="rd-del rd-del-all" title="Alle angezeigten Telegramme dieses Zählers löschen" aria-label="Alle angezeigten Telegramme dieses Zählers löschen">' + TRASH + "</button>" : "") +
+      '</h2><p class="hint">Neueste zuerst. ↗ öffnet das Telegramm bei wmbusmeters.org, um seinen vollständigen Inhalt anzusehen.' +
+      (del ? " Der Mülleimer in einer Zeile löscht dieses Telegramm sofort aus dem Archiv, der oben rechts nach einer Rückfrage alle hier gezeigten — beides unwiderruflich." : "") + "</p>" +
       '<div class="rd-tg-wrap"><table class="list rd-tg"><thead><tr><th>Tag</th><th>Empfangen</th><th class="num">RSSI</th><th class="num">Zählerstand</th><th class="num">Δ zum Vorgänger</th><th></th></tr></thead><tbody>' +
       tableRows + "</tbody></table></div></div>";
 
     if (vc) attachValueHover(m, sc, vc.Y);
     if (iv.length) attachIncrementHover(m, iv);
+    if (del) attachDelete(el, m);
+  }
+
+  // ---- deleting telegrams ----
+
+  var del = window.SA_READINGS_DELETE || null;
+  var TRASH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>';
+
+  // A single telegram goes at once; all the table shows only after a
+  // confirmation. Either way exactly the days on the page are sent, so a
+  // telegram archived since the page was loaded stays.
+  function attachDelete(el, m) {
+    el.querySelectorAll(".rd-tg .rd-del").forEach(function (b) {
+      b.addEventListener("click", function () {
+        b.disabled = true;
+        deleteTelegrams(m, [b.getAttribute("data-day")], b);
+      });
+    });
+    var all = el.querySelector(".rd-del-all");
+    all.addEventListener("click", function () {
+      var n = m.rows.length;
+      if (!confirm((n === 1 ? "Das eine Telegramm" : "Alle " + n + " Telegramme") + " von Zähler " + m.s.meter_id + " im Zeitraum " + fmtDay(range.from) + " – " + fmtDay(range.to) +
+        " unwiderruflich aus dem Archiv löschen?")) return;
+      all.disabled = true;
+      deleteTelegrams(m, m.rows.map(function (r) { return r.day; }), all);
+    });
+  }
+
+  function deleteTelegrams(m, days, button) {
+    var body = new URLSearchParams();
+    body.set("csrf_token", del.csrf);
+    body.set("meter", m.s.meter_id);
+    days.forEach(function (d) { body.append("day", d); });
+    fetch(del.url, { method: "POST", body: body, credentials: "same-origin" }).then(function (res) {
+      if (!res.ok) return res.text().then(function (t) { throw new Error(t.trim() || "HTTP " + res.status); });
+      var gone = {};
+      days.forEach(function (d) { gone[d] = true; });
+      m.rows = m.rows.filter(function (r) { return !gone[r.day]; });
+      afterDelete(m);
+    }).catch(function (e) {
+      button.disabled = false;
+      alert("Löschen fehlgeschlagen: " + e.message);
+    });
+  }
+
+  // afterDelete shows the meter without what was deleted. A meter with
+  // nothing left in the range leaves the list, and the selection moves on to
+  // the meter after it (before it, if it was the last; the overview, if it
+  // was the only one).
+  function afterDelete(m) {
+    if (m.rows.length) {
+      var wrap = document.querySelector(".rd-tg-wrap"), top = wrap ? wrap.scrollTop : 0;
+      prepare(m);
+      renderList();
+      renderDetail();
+      wrap = document.querySelector(".rd-tg-wrap");
+      if (wrap) wrap.scrollTop = top;
+      return;
+    }
+    var list = listedMeters(), i = list.indexOf(m), next = list[i + 1] || list[i - 1] || null;
+    meters.splice(meters.indexOf(m), 1);
+    delete meterByID[m.s.meter_id];
+    countTypes();
+    Object.keys(state.types).forEach(function (t) { if (!typeCounts[t] || typeList.length < 2) delete state.types[t]; });
+    renderTypeChips();
+    select(next ? next.s.meter_id : null);
+    revealSelected();
   }
 
   function attachValueHover(m, sc, Y) {
@@ -540,19 +745,45 @@
   // ---- init ----
 
   function init() {
-    // Keep the selected meter across a Von/Bis reload.
+    // Keep the selected meter and the type filter across a Von/Bis reload.
     var form = document.querySelector("form.rd-range");
-    var hidden = document.createElement("input");
-    hidden.type = "hidden"; hidden.name = "sel"; hidden.id = "rd-meter-param";
-    form.appendChild(hidden);
+    ["sel", "typ"].forEach(function (k) {
+      var hidden = document.createElement("input");
+      hidden.type = "hidden"; hidden.name = k; hidden.id = "rd-param-" + k; hidden.disabled = true;
+      form.appendChild(hidden);
+    });
 
-    document.getElementById("rd-q").addEventListener("input", function (e) { state.q = e.target.value; renderList(); });
+    document.getElementById("rd-q").addEventListener("input", function (e) {
+      state.q = e.target.value;
+      renderList();
+      if (!state.sel) renderDetail();
+    });
+
+    // ← and → step through the meter list — except where the keys already
+    // mean something: in a text or date field, or with a modifier
+    // (Alt+← is the browser's Back).
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      var t = e.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (step(e.key === "ArrowRight" ? 1 : -1)) e.preventDefault();
+    });
+
+    // Without a selected meter (sel) the page opens on the overview. A
+    // type in typ that this range has no meter of would hide everything
+    // with no chip left to switch it off, so it is dropped.
+    var params = new URLSearchParams(window.location.search);
+    if (typeList.length > 1) {
+      (params.get("typ") || "").split(",").forEach(function (t) { if (typeCounts[t]) state.types[t] = true; });
+    }
+    var wanted = params.get("sel");
+    state.sel = wanted && meterByID[wanted] ? wanted : null;
+    syncParams();
     renderTypeChips();
-
-    var wanted = new URLSearchParams(window.location.search).get("sel");
-    var first = meters.slice().sort(compareMeters)[0];
-    var start = wanted && meterByID[wanted] ? wanted : first ? first.s.meter_id : null;
-    if (start) { select(start); } else { renderList(); renderDetail(); }
+    renderList();
+    renderDetail();
+    revealSelected();
   }
 
   document.addEventListener("DOMContentLoaded", init);

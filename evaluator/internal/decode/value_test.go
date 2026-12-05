@@ -27,6 +27,23 @@ func TestDecodeDateG(t *testing.T) {
 	}
 }
 
+func TestDecodeDateGRejectsDatesThatDoNotExist(t *testing.T) {
+	for _, data := range [][]byte{
+		{0xFF, 0xFF}, // "not set": day 31, month 15, year 127
+		{0x00, 0x00}, // "not set": day 0, month 0
+		{0x3F, 0x32}, // 31 February 2025
+		{0x3D, 0x32}, // 29 February 2025, not a leap year
+	} {
+		if d, err := decodeDateG(data); err == nil {
+			t.Errorf("decodeDateG(% X) = %+v, want an error", data, d)
+		}
+	}
+	d, err := decodeDateG([]byte{0x1D, 0x32}) // 29 February 2024, a leap day
+	if err != nil || d != (Date{Day: 29, Month: 2, Year: 2024}) {
+		t.Errorf("decodeDateG(1D 32) = %+v, %v; want 2024-02-29", d, err)
+	}
+}
+
 func TestCurrentValueAndBillingReset(t *testing.T) {
 	records := []Record{
 		{DIF: 0x0B, VIF: vifHeatCostAllocator, Data: []byte{0x00, 0x04, 0x20}}, // current, storage 0

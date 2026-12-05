@@ -302,7 +302,9 @@ hin. Jeder Versandlauf geht in Kopie an den Betreiber. Der Versandweg (SMTP) ist
 konfigurierbar, die Zugangsdaten liegen getrennt von der übrigen Konfiguration. Der Betreiber
 wird bei Störungen des Betriebs gesondert benachrichtigt — stumme Zähler ebenso wie der
 gesperrte Zustand selbst, da dieser bedeutet, dass niemand seit dem letzten Neustart entsperrt
-hat. Eine Startbenachrichtigung ist Standard, aber abschaltbar, damit ein automatisch neu
+hat. Derselbe wöchentliche Bericht erinnert an eine vollständige Sicherung, wenn die letzte mehr
+als drei Monate zurückliegt oder noch nie eine erstellt wurde, denn ohne sie wären die Schlüssel
+bei einem Verlust der Stammdaten unwiederbringlich. Eine Startbenachrichtigung ist Standard, aber abschaltbar, damit ein automatisch neu
 startender Dienst nicht unbegrenzt viele Nachrichten erzeugen kann.
 
 ## Betrieb

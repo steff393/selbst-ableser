@@ -57,6 +57,12 @@ type uviPageData struct {
 	// renders its navigation with a note instead of becoming a dead end.
 	NoDataForMonth bool
 
+	// Provisional marks the running month, which only an operator can
+	// open: its figures change until it is over (see lastCompletedDay).
+	// DataUntil is the last archived day, as "DD.MM.YYYY".
+	Provisional bool
+	DataUntil   string
+
 	// AllReadings is every meter point's reading across every kind, for
 	// the single combined Zählerstände table at the bottom of the page.
 	AllReadings []uviReadingRow
@@ -167,11 +173,20 @@ func chartDOMID(k masterdata.Kind) string {
 
 // buildChartView assembles one Verbrauchsart's year-over-year chart for
 // the unit: the JSON its client-side renderer reads, and the same twelve
-// months as plain rows for the no-JavaScript fallback table.
-func (a *App) buildChartView(md masterdata.MasterData, unitID string, kind masterdata.Kind, year, month int) (uviChartView, error) {
+// months as plain rows for the no-JavaScript fallback table. Months after
+// through ("YYYY-MM", empty: none) are left out, so a tenant's chart
+// never shows the running month.
+func (a *App) buildChartView(md masterdata.MasterData, unitID string, kind masterdata.Kind, year, month int, through string) (uviChartView, error) {
 	yoy, err := billing.YearOverYearSeries(a.Store, md, unitID, kind, year, a.lookbackDays())
 	if err != nil {
 		return uviChartView{}, err
+	}
+	if through != "" {
+		for i := range yoy.CurrentYear {
+			if yoy.CurrentYear[i].Month > through {
+				yoy.CurrentYear[i].Value, yoy.CurrentYear[i].Found = 0, false
+			}
+		}
 	}
 
 	divisor, decimals := chartScale(kind)
@@ -277,7 +292,14 @@ func (a *App) handleUVI(w http.ResponseWriter, r *http.Request) {
 	// The navigable month range: what the archive holds for this unit,
 	// clipped to the tenant's own access period where there is one. Both
 	// ends bound the arrows below, so paging can never leave the range.
-	upperBound := a.today()
+	// A tenant sees completed months only; an operator also the running
+	// one, marked provisional.
+	today := a.today()
+	completed := lastCompletedDay(today)
+	upperBound := today
+	if sess.Role == access.RoleTenant {
+		upperBound = completed
+	}
 	if sess.AccessEnd != nil && sess.AccessEnd.Before(upperBound) {
 		upperBound = *sess.AccessEnd
 	}
@@ -285,6 +307,18 @@ func (a *App) handleUVI(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.renderTechnicalError(w, sess, err)
 		return
+	}
+	// Where the page lands without a month: the most recent completed one
+	// with data, for an operator too, and the running month only while no
+	// completed one has any.
+	landing, hasLanding := latestMonth, hasLatest
+	if completed.Before(upperBound) {
+		if d, ok, err := billing.LatestAvailableMonth(a.Store, md, unitID, completed); err != nil {
+			a.renderTechnicalError(w, sess, err)
+			return
+		} else if ok {
+			landing, hasLanding = d, true
+		}
 	}
 	earliestMonth, hasEarliest, err := billing.EarliestAvailableMonth(a.Store, md, unitID)
 	if err != nil {
@@ -297,12 +331,12 @@ func (a *App) handleUVI(w http.ResponseWriter, r *http.Request) {
 
 	// Only target's "YYYY-MM" prefix is ever used below, so any day within
 	// the intended month works — the 1st is as good as the last.
-	target := a.today()
+	target := upperBound
 	if m := r.URL.Query().Get("month"); m != "" {
 		if d, err := telegram.ParseDay(m + "-01"); err == nil {
 			target = d
 		}
-	} else if hasLatest {
+	} else if hasLanding {
 		// No month explicitly requested: land on the most recent one that
 		// actually has data for this unit, not necessarily the current
 		// calendar month — data collection can lag "today" by a wide
@@ -314,12 +348,15 @@ func (a *App) handleUVI(w http.ResponseWriter, r *http.Request) {
 		// (An operator session carries no AccessEnd at all, so this is a
 		// no-op bound for that role — see access.Session's own doc
 		// comment on why those fields stay unset for RoleOperator.)
-		target = latestMonth
+		target = landing
 	}
 
 	// Clamp an explicitly requested month into the navigable range, so a
 	// hand-edited or stale URL lands on the nearest real month instead of
-	// a dead end.
+	// a dead end — and a tenant never on the running month.
+	if string(target)[:7] > string(upperBound)[:7] {
+		target = upperBound
+	}
 	if hasLatest && latestMonth.Before(target) {
 		target = latestMonth
 	}
@@ -365,6 +402,10 @@ func (a *App) handleUVI(w http.ResponseWriter, r *http.Request) {
 		UnitName:       unitName,
 		AllReadings:    allReadings,
 		NoDataForMonth: len(report.Kinds) == 0 && unitHasMeterPoints(md, unitID),
+		Provisional:    completed.Before(target),
+	}
+	if data.Provisional && hasLatest {
+		data.DataUntil = formatDay(latestMonth)
 	}
 	// Compared as "YYYY-MM" prefixes: the bounds are arbitrary days within
 	// their month, so comparing whole days would make the first and last
@@ -377,10 +418,11 @@ func (a *App) handleUVI(w http.ResponseWriter, r *http.Request) {
 		data.HasNextMonth = billing.OffsetMonth(monthLabel, 1) <= string(latestMonth)[:7]
 	}
 
-	if year, yerr := strconv.Atoi(monthLabel[:4]); yerr == nil {
+	// The compact UVI has no year chart, so it needs no series either
+	if year, yerr := strconv.Atoi(monthLabel[:4]); yerr == nil && !building.UVICompact {
 		if month, merr := strconv.Atoi(monthLabel[5:7]); merr == nil {
 			for _, k := range report.Kinds {
-				chart, err := a.buildChartView(md, unitID, k.Kind, year, month)
+				chart, err := a.buildChartView(md, unitID, k.Kind, year, month, string(upperBound)[:7])
 				if err != nil {
 					a.renderTechnicalError(w, sess, err)
 					return
@@ -403,6 +445,10 @@ func (a *App) handleUVI(w http.ResponseWriter, r *http.Request) {
 		if data.HasNextUnit {
 			data.NextUnitLink = uviLink(sess, units[unitIndex+1].ID, monthLabel)
 		}
+	}
+	if building.UVICompact {
+		a.render(w, "uvi_compact.html", data)
+		return
 	}
 	a.render(w, "uvi.html", data)
 }
@@ -428,6 +474,20 @@ func uviLink(sess *access.Session, unitID, monthLabel string) string {
 		link += "&unit=" + url.QueryEscape(unitID)
 	}
 	return link
+}
+
+// lastCompletedDay is the last day of the month before today's. A month
+// counts as completed by the calendar: from the 1st on, FindReading
+// searches back from its last day for the closing reading. Waiting for
+// that day's telegrams to be archived instead would leave the month open
+// for as long as a collector is offline. What a tenant can see ends here;
+// the monthly reminder goes out on the 1st as well.
+func lastCompletedDay(today telegram.Day) telegram.Day {
+	first, err := telegram.ParseDay(string(today)[:8] + "01")
+	if err != nil {
+		return today
+	}
+	return first.AddDays(-1)
 }
 
 func formatDay(d telegram.Day) string {

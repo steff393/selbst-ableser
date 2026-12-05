@@ -2,11 +2,13 @@
 
 **selbst-ableser** liest Funkzähler (wM-Bus / OMS) lokal aus, archiviert die verschlüsselten
 Telegramme und wertet sie zu einer monatlichen Verbrauchsinformation (UVI) für Heizkostenverteiler,
-Warmwasser- und Kaltwasserzähler aus.  
+Wärmemengen-, Warmwasser- und Kaltwasserzähler aus.  
 
 Das Projekt richtet sich an Eigentümer & Mieter, die ihre Verbrauchsdaten **selbst**, **lokal** und **datenschutzfreundlich** erfassen möchten – ohne Cloud-Zwang oder externe Dienste.  
 
-Webseite: [selbst-ableser.de](https://www.selbst-ableser.de)
+> 👉 **Anleitungen, Geräte und Hilfe zur Einrichtung: [selbst-ableser.de](https://www.selbst-ableser.de)**  
+> Wer einfach loslegen möchte, ist dort am besten aufgehoben. Dieses Repository enthält den
+> Quellcode für alle, die selbst bauen, prüfen oder mitentwickeln möchten.
 
 ---
 
@@ -43,9 +45,29 @@ Details, Bedrohungsmodell und Entwurfsentscheidungen: [docs/architektur.md](docs
 * Go **1.26+** (alternativ: fertige Binaries, siehe Releases)
 * Unterstützte wM-Bus-Funkadapter: 
   * IMST [iU891A-XL](https://shop.imst.de/wireless-solutions/usb-radio-products/89/bundle-iu891a-xl-wireless-m-bus-usb-adapter-868-mhz-w.-antenna)
+  * IMST iU893A-XL — wird nicht automatisch erkannt, daher mit `-port` angeben (z. B. `-port /dev/ttyACM0`)
   * Innotas [Mobile Datensammler](https://www.innotas.de/mobile-datensammler), basierend auf Radiocraft RC1180-MBUS3
   * RTL-SDR-Sticks (z. B. Nooelec NESDR) über [rtl_433](https://github.com/merbanan/rtl_433) — `-receiver rtl433`; rtl_433 wird separat installiert und ist nicht Teil dieser Verteilung
 * Windows oder Linux 
+
+Ohne eigenen Rechner und USB-Empfänger: Der [funk-ableser](https://selbst-ableser.de/funk-ableser.html)
+ist ein eigenständiges Empfangsgerät von selbst-ableser.de.
+
+---
+
+## Getestete Zähler
+
+Mit echten Telegrammen geprüft:
+
+| Art | Getestet mit |
+|---|---|
+| Heizkostenverteiler | Techem, Qundis Q caloric 5.5 |
+| Wärmemengenzähler | Qundis Q heat 5.5, Engelmann SensoStar A, Itron/Allmess (Funkmodul hMIURF V2) |
+| Warm- und Kaltwasserzähler | Engelmann Waterstar M, Lorenz |
+| Hauswasserzähler | Sensus iPerl |
+
+Andere OMS-konforme Zähler funktionieren in der Regel ebenfalls. Telegramme neuer Zählertypen
+sind willkommen.
 
 ---
 

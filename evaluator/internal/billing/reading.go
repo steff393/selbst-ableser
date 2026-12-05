@@ -2,6 +2,7 @@ package billing
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 
 	"selbst-ableser/internal/archive"
@@ -21,7 +22,9 @@ const DefaultLookbackDays = 5
 // entry for meterNumber on target, or — if missing — the closest one found
 // searching backward up to lookbackDays days (0 means DefaultLookbackDays).
 // found is false if no evaluable telegram exists anywhere in that window,
-// which the caller treats as a gap (FACH-08).
+// which the caller treats as a gap (FACH-08). A telegram whose content
+// cannot be decoded is skipped the same way (errUndecodable); only a broken
+// archive — unreadable store, invalid hex, unparsable frame — is an error.
 func FindReading(store *archive.Store, meterNumber string, key [16]byte, target telegram.Day, lookbackDays int) (MonthlyValue, bool, error) {
 	if lookbackDays <= 0 {
 		lookbackDays = DefaultLookbackDays
@@ -35,12 +38,16 @@ func FindReading(store *archive.Store, meterNumber string, key [16]byte, target 
 		if !found {
 			continue
 		}
+		// A telegram whose records cannot be decoded counts as not
+		// evaluable, like one with the wrong key: one odd telegram must not
+		// stop every figure that needs this meter (the UVI, the building
+		// comparison), and the search simply moves on to the day before.
 		reading, ok, err := ReadValue(entry, key)
-		if err != nil {
+		if err != nil && !errors.Is(err, errUndecodable) {
 			return MonthlyValue{}, false, fmt.Errorf("billing: meter %s, day %s: %w", meterNumber, day, err)
 		}
-		if !ok {
-			continue // present but not evaluable (wrong key, unsupported mode, ...): keep searching
+		if err != nil || !ok {
+			continue // present but not evaluable (wrong key, unsupported mode, undecodable, ...): keep searching
 		}
 		return MonthlyValue{Meter: meterNumber, Day: day, Value: reading.Value}, true, nil
 	}
@@ -50,7 +57,8 @@ func FindReading(store *archive.Store, meterNumber string, key [16]byte, target 
 // ReadValue decrypts and decodes one archived entry's current value. ok is
 // false with no error for a telegram that is present but not evaluable —
 // wrong key, unsupported encryption mode, or no recognized current-value
-// record — which FindReading treats the same as a missing day.
+// record — which FindReading treats the same as a missing day. An error
+// from decoding the content wraps errUndecodable.
 func ReadValue(entry archive.Entry, key [16]byte) (decode.Reading, bool, error) {
 	raw, err := hex.DecodeString(entry.RawHex)
 	if err != nil {
@@ -71,11 +79,12 @@ func ReadValue(entry archive.Entry, key [16]byte) (decode.Reading, bool, error) 
 		// Manufacturer-specific (CI 0xA0-0xB7): no self-describing records
 		// to walk, so fall back to whatever decoder is registered for this
 		// telegram's manufacturer code, if any (decode.RegisterManufacturerDecoder).
-		return decode.ManufacturerSpecific(telegram.Manufacturer(frame.Identity().M), result.Payload)
+		reading, ok, err := decode.ManufacturerSpecific(telegram.Manufacturer(frame.Identity().M), result.Payload)
+		return reading, ok, undecodable(err)
 	}
 	reading, found, err := decode.CurrentValue(records)
 	if err != nil {
-		return decode.Reading{}, false, err
+		return decode.Reading{}, false, undecodable(err)
 	}
 	if !found {
 		// No standard value record: the value may still sit in a
@@ -84,7 +93,7 @@ func ReadValue(entry archive.Entry, key [16]byte) (decode.Reading, bool, error) 
 		// registered for this manufacturer.
 		reading, _, found, err = decode.ManufacturerRecordValue(telegram.Manufacturer(frame.Identity().M), records)
 		if err != nil {
-			return decode.Reading{}, false, err
+			return decode.Reading{}, false, undecodable(err)
 		}
 	}
 	if found {
@@ -92,5 +101,18 @@ func ReadValue(entry archive.Entry, key [16]byte) (decode.Reading, bool, error) 
 		// record any less readable — see decode.Standard.
 		return reading, true, nil
 	}
-	return decode.Reading{}, false, walkErr
+	return decode.Reading{}, false, undecodable(walkErr)
+}
+
+// errUndecodable marks an error from decoding a telegram's content, as
+// opposed to one from a broken archive entry (invalid hex, unparsable
+// frame): the telegram is intact, this system just cannot read it.
+var errUndecodable = errors.New("telegram content not decodable")
+
+// undecodable wraps a decode error in errUndecodable; nil stays nil
+func undecodable(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", errUndecodable, err)
 }

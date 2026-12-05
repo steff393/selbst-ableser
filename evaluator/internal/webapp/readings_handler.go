@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"sort"
@@ -19,25 +20,28 @@ import (
 	"selbst-ableser/internal/telegram"
 )
 
-// readingsDefaultRangeDays is the "Zählerstände" page's default lookback
-// when no explicit Von/Bis is given — a full multi-year archive should
-// never be decrypted and rendered unfiltered by default.
-const readingsDefaultRangeDays = 180
+// readingsDefaultRangeDays is the default range of the "Zählerstände" and
+// "Archiv" pages when no explicit Von/Bis is given, Bis included: the same
+// range as the "90 Tage" quick pick, which then shows as selected — a full
+// multi-year archive should never be decrypted and rendered unfiltered by
+// default.
+const readingsDefaultRangeDays = 90
 
 // readingRow is one archived telegram, resolved against current master
 // data and decrypted where a matching meter and key are on file. Meter
 // point/unit stay blank for a telegram from a meter nothing has been
 // assigned to yet (STAMM-06 onboarding is discovered here, not hidden).
 // It is sent to the browser as JSON: the meter list, its search and type
-// filter, and the selected meter's charts and telegram table all happen
-// client-side (web/static/readings.js) so they react instantly, without a
-// round trip per click — only Von/Bis (which change what is even fetched
-// from the archive) reload the page.
+// filter, the overview table, and the selected meter's charts and telegram
+// table all happen client-side (web/static/readings.js) so they react
+// instantly, without a round trip per click — only Von/Bis (which change
+// what is even fetched from the archive) reload the page.
 //
-// The page shows only what is in this row — the decoded current value and
-// the reception data — never the telegram's other records: reading those
-// would need per-manufacturer interpretation, and the wmbusmeters link
-// (DecodeURL) already covers a look at the full content.
+// The page shows only what is in this row — the decoded current value, the
+// reception data and whether the telegram reports an error — never the
+// telegram's other records: reading those would need per-manufacturer
+// interpretation, and the wmbusmeters link (DecodeURL) already covers a
+// look at the full content, the meaning of an error included.
 type readingRow struct {
 	MeterID    string `json:"meter_id"`
 	Day        string `json:"day"`
@@ -69,9 +73,20 @@ type readingRow struct {
 	// telegram after the Stichtag is archived.
 	FreezeMonth int `json:"freeze_month"`
 
+	// Factor is the master-data factor of the meter this telegram belongs
+	// to (masterdata.Meter.Factor, 0 if none was entered). It is not sent
+	// per telegram: summarizeMeters carries it into the meter's summary,
+	// where the overview table needs it once per meter.
+	Factor float64 `json:"-"`
+
 	Evaluable bool   `json:"evaluable"`
 	Value     int64  `json:"value"`
 	ValueUnit string `json:"value_unit"`
+
+	// Error is true when the telegram reports an error, in its status
+	// byte or its error flags (billing.EntryReportsError) — only that it
+	// does, not which one.
+	Error bool `json:"error"`
 
 	DecodeURL string `json:"decode_url"` // wmbusmeters.org cross-check link (SZ-10's documented exception)
 }
@@ -80,16 +95,17 @@ type readingRow struct {
 // entry of the client-side meter list, one per meter rather than per
 // telegram.
 type meterSummary struct {
-	MeterID          string `json:"meter_id"`
-	UnitID           string `json:"unit_id"`
-	UnitName         string `json:"unit_name"`
-	MeterPointID     string `json:"meter_point_id"`
-	Room             string `json:"room"`
-	DeviceType       string `json:"device_type"`
-	DeviceTypeName   string `json:"device_type_name"`
-	Manufacturer     string `json:"manufacturer"`
-	ManufacturerName string `json:"manufacturer_name"`
-	FreezeMonth      int    `json:"freeze_month"`
+	MeterID          string  `json:"meter_id"`
+	UnitID           string  `json:"unit_id"`
+	UnitName         string  `json:"unit_name"`
+	MeterPointID     string  `json:"meter_point_id"`
+	Room             string  `json:"room"`
+	DeviceType       string  `json:"device_type"`
+	DeviceTypeName   string  `json:"device_type_name"`
+	Manufacturer     string  `json:"manufacturer"`
+	ManufacturerName string  `json:"manufacturer_name"`
+	FreezeMonth      int     `json:"freeze_month"`
+	Factor           float64 `json:"factor"` // 0: none entered, billing counts it with 1
 }
 
 // readingsFilter only carries what genuinely has to be resolved
@@ -168,10 +184,10 @@ type readingsPageData struct {
 // download, and (since an unrecognized meter still appears, in its own
 // group) the way an operator discovers a meter that hasn't been onboarded
 // into the Stammdaten yet. Only Von/Bis are handled server-side (they
-// decide what gets fetched and decrypted at all); the meter list and the
-// selected meter's value and RSSI charts all happen client-side against
-// the full in-range result, so they react immediately — see
-// web/static/readings.js.
+// decide what gets fetched and decrypted at all); the meter list, the
+// overview table and the selected meter's value and RSSI charts all happen
+// client-side against the full in-range result, so they react immediately
+// — see web/static/readings.js.
 func (a *App) handleReadings(w http.ResponseWriter, r *http.Request) {
 	sess := a.session(r)
 	if err := access.RequireOperator(sess); err != nil {
@@ -239,8 +255,12 @@ type keyDayRow struct {
 	UnitName, MeterPointID, Room, Kind, MeterID string
 	Found                                       bool
 	Value, Unit                                 string
-	ReadingDay                                  telegram.Day
-	Note                                        string
+	// Factor and Rated are empty for a meter without a factor in the master
+	// data: billing then counts it with 1, but a blank cell shows that none
+	// was entered, where a printed 1 would look like a deliberate value.
+	Factor, Rated string
+	ReadingDay    telegram.Day
+	Note          string
 }
 
 // buildKeyDayRows lists every meter active on day, in master-data order
@@ -294,6 +314,9 @@ func (a *App) buildKeyDayRows(md masterdata.MasterData, day telegram.Day) ([]key
 			UnitName: unitLabel(unitNameByID, mp.UnitID), MeterPointID: mp.ID, Room: mp.Room,
 			Kind: kindLabel(mp.Kind), MeterID: m.Number, Unit: kindValueUnit(mp.Kind),
 		}
+		if m.Factor != 0 {
+			row.Factor = factorLabel(m.Factor)
+		}
 		reading, found, err := billing.FindReading(a.Store, m.Number, m.AESKey, day, lookback)
 		if err != nil {
 			return nil, err
@@ -304,6 +327,9 @@ func (a *App) buildKeyDayRows(md masterdata.MasterData, day telegram.Day) ([]key
 		default:
 			row.Found = true
 			row.Value = formatReadingValue(mp.Kind, reading.Value)
+			if m.Factor != 0 {
+				row.Rated = ratedReading(mp.Kind, reading.Value, m.Factor)
+			}
 			row.ReadingDay = reading.Day
 			if reading.Day != day {
 				row.Note = fmt.Sprintf("Wert vom %s, %d Tag(e) vor dem Stichtag", formatDay(reading.Day), reading.Day.DaysUntil(day))
@@ -312,6 +338,20 @@ func (a *App) buildKeyDayRows(md masterdata.MasterData, day telegram.Day) ([]key
 		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+// ratedReading is a reading times its meter's factor, in the unit the
+// reading is shown in (water in m³), rounded to three decimals. It is a
+// convenience for adding up rated readings in a spreadsheet; the raw
+// reading stays in its own column, since a billing program applies its
+// own factors and would otherwise rate twice.
+func ratedReading(kind masterdata.Kind, raw int64, factor float64) string {
+	v := float64(raw)
+	if waterReadingKind(kind) {
+		v /= 1000
+	}
+	v = math.Round(v*factor*1000) / 1000
+	return decimalComma(strconv.FormatFloat(v, 'f', -1, 64))
 }
 
 // handleReadingsKeyDay streams buildKeyDayRows as CSV: the readings of all
@@ -348,7 +388,7 @@ func (a *App) handleReadingsKeyDay(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, "\uFEFF")
 	cw := csv.NewWriter(w)
 	cw.Comma = ';'
-	cw.Write([]string{"Wohnung", "Zählerplatz", "Raum", "Art", "Zähler", "Stichtag", "Zählerstand", "Einheit", "Telegramm vom", "Hinweis"})
+	cw.Write([]string{"Wohnung", "Zählerplatz", "Raum", "Art", "Zähler", "Stichtag", "Zählerstand", "Einheit", "Faktor", "Stand bewertet", "Telegramm vom", "Hinweis"})
 	for _, row := range rows {
 		readingDay := ""
 		if row.Found {
@@ -356,7 +396,7 @@ func (a *App) handleReadingsKeyDay(w http.ResponseWriter, r *http.Request) {
 		}
 		cw.Write([]string{
 			row.UnitName, row.MeterPointID, row.Room, row.Kind, row.MeterID, formatDay(day),
-			row.Value, row.Unit, readingDay, row.Note,
+			row.Value, row.Unit, row.Factor, row.Rated, readingDay, row.Note,
 		})
 	}
 	cw.Flush()
@@ -412,6 +452,64 @@ func (a *App) handleReadingsExport(w http.ResponseWriter, r *http.Request) {
 	a.audit(access.EventDataIngested, sess.AuditActor(), fmt.Sprintf("readings export %d rows, %s to %s", len(rows), filter.From, filter.To))
 }
 
+// handleReadingsDelete removes telegrams of one meter from the archive: the
+// days the Zählerstände page sends, one (the trash can in a telegram's row)
+// or all it shows of the meter in its range (the one above the table, after
+// a confirmation in the browser). DATEN-06's manual cleanup like the Archiv
+// page's delete, narrowed to one meter and exact days; it only touches
+// still-encrypted entries, so the vault need not be unlocked. readings.js
+// calls it with fetch and updates the page itself, so the answer is just the
+// count.
+func (a *App) handleReadingsDelete(w http.ResponseWriter, r *http.Request) {
+	sess := a.session(r)
+	if err := access.RequireOperator(sess); err != nil {
+		http.Error(w, "Nicht angemeldet.", http.StatusUnauthorized)
+		return
+	}
+	if !requireCSRF(sess, r) {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	meterID := r.PostFormValue("meter")
+	if meterID == "" {
+		http.Error(w, "Kein Zähler angegeben.", http.StatusBadRequest)
+		return
+	}
+	var days []telegram.Day
+	for _, s := range r.PostForm["day"] {
+		d, err := telegram.ParseDay(s)
+		if err != nil {
+			http.Error(w, "Ungültiger Tag.", http.StatusBadRequest)
+			return
+		}
+		days = append(days, d)
+	}
+	if len(days) == 0 {
+		http.Error(w, "Kein Tag angegeben.", http.StatusBadRequest)
+		return
+	}
+
+	deleted, err := a.Store.DeleteEntries(meterID, days)
+	if err != nil {
+		a.logger().Error("deleting telegrams", "meter", meterID, "err", err)
+		http.Error(w, "Löschen fehlgeschlagen.", http.StatusInternalServerError)
+		return
+	}
+	first, last := days[0], days[0]
+	for _, d := range days {
+		if d.Before(first) {
+			first = d
+		}
+		if last.Before(d) {
+			last = d
+		}
+	}
+	a.audit(access.EventArchiveDeleted, sess.AuditActor(), fmt.Sprintf("meter %s: %d entries, %s to %s (Zählerstände)", meterID, deleted, first, last))
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]int64{"deleted": deleted})
+}
+
 func parseReadingsFilter(r *http.Request, today telegram.Day) (readingsFilter, string) {
 	q := r.URL.Query()
 	f := readingsFilter{
@@ -425,7 +523,7 @@ func parseReadingsFilter(r *http.Request, today telegram.Day) (readingsFilter, s
 		}
 		f.To = d
 	}
-	f.From = f.To.AddDays(-readingsDefaultRangeDays)
+	f.From = f.To.AddDays(-(readingsDefaultRangeDays - 1))
 	if s := q.Get("from"); s != "" {
 		d, err := telegram.ParseDay(s)
 		if err != nil {
@@ -483,6 +581,7 @@ func (a *App) buildReadingRows(md masterdata.MasterData, f readingsFilter) ([]re
 		if meter, found := md.MeterByNumber(e.MeterID, e.Day); found {
 			row.MeterPointID = meter.MeterPointID
 			row.FreezeMonth = meter.FreezeMonth
+			row.Factor = meter.Factor
 			key = meter.AESKey
 			if mp, ok := meterPointByID[meter.MeterPointID]; ok {
 				row.Room = mp.Room
@@ -509,6 +608,7 @@ func (a *App) buildReadingRows(md masterdata.MasterData, f readingsFilter) ([]re
 			row.Value = reading.Value
 			row.ValueUnit = reading.Unit.String()
 		}
+		row.Error = billing.EntryReportsError(e, key)
 		row.DecodeURL = wmbusmetersURL(e.RawHex, key)
 
 		rows = append(rows, row)
@@ -551,7 +651,7 @@ func summarizeMeters(rows []readingRow) []meterSummary {
 			MeterPointID: row.MeterPointID, Room: row.Room,
 			DeviceType: row.DeviceType, DeviceTypeName: row.DeviceTypeName,
 			Manufacturer: row.Manufacturer, ManufacturerName: row.ManufacturerName,
-			FreezeMonth: row.FreezeMonth,
+			FreezeMonth: row.FreezeMonth, Factor: row.Factor,
 		}
 	}
 	sort.Strings(order)

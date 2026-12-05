@@ -69,6 +69,13 @@ func TestAccessLettersForCurrentGrants(t *testing.T) {
 	if strings.Contains(body, "DDDD-EEEE-FFFF") {
 		t.Error("a grant that has ended must get no letter")
 	}
+	// The letters follow the unit selection at once; the only "Anzeigen"
+	// button left is the one for a browser without JavaScript.
+	if !strings.Contains(body, `<noscript><button type="submit" class="btn-secondary">Anzeigen</button></noscript>`) ||
+		strings.Count(body, ">Anzeigen<") != 1 || !strings.Contains(body, "unit.form.submit()") ||
+		!strings.Contains(body, `autocomplete="off"`) {
+		t.Error("the unit selection must show its letters on change, without a button")
+	}
 	code, err := qr.Encode("https://verbrauch.example.de/login#code=AAAA-BBBB-CCCC")
 	if err != nil {
 		t.Fatal(err)

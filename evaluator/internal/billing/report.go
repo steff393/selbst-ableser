@@ -44,6 +44,14 @@ type MeterReading struct {
 	Room         string
 	Previous     MonthlyValue // zero value (empty Day) if there is no earlier reading
 	Current      MonthlyValue
+
+	// The month's consumption at this meter point, as in MonthResult: raw,
+	// the factor, and scaled by it. The scaled ones of a kind add up to
+	// its CurrentMonth.Consumption, so the tenant can follow the figure
+	// from the meter's display to the UVI.
+	RawConsumption float64
+	Factor         float64
+	Consumption    float64
 }
 
 // KindReport is one consumption category's (Heizung/Warmwasser/Kaltwasser)
@@ -65,6 +73,13 @@ type KindReport struct {
 
 	KWh           float64
 	KWhApplicable bool
+
+	// PriorMonthKWh/PriorYearMonthKWh are KWh's counterparts for
+	// PriorMonth/PriorYearMonth, for the compact UVI, which states every
+	// comparison in kWh (§ 6a Abs. 2 HeizkostenV). Only meaningful when
+	// KWhApplicable and the respective month is not nil.
+	PriorMonthKWh     float64
+	PriorYearMonthKWh float64
 
 	// ComparisonPercent is how far this kind's combined, area-normalized
 	// consumption is above (positive) or below (negative) the building
@@ -284,6 +299,12 @@ func aggregateKindReport(kind masterdata.Kind, reports []MeterPointReport, build
 	}
 
 	kr.KWh, kr.KWhApplicable = ToKWh(kind, kr.CurrentMonth.Consumption, building)
+	if kr.PriorMonth != nil {
+		kr.PriorMonthKWh, _ = ToKWh(kind, kr.PriorMonth.Consumption, building)
+	}
+	if kr.PriorYearMonth != nil {
+		kr.PriorYearMonthKWh, _ = ToKWh(kind, kr.PriorYearMonth.Consumption, building)
+	}
 
 	if unitArea > 0 && buildingAvgPerM2 > 0 {
 		ownPerM2 := kr.CurrentMonth.Consumption / unitArea
@@ -301,10 +322,13 @@ func aggregateKindReport(kind masterdata.Kind, reports []MeterPointReport, build
 
 	for _, r := range reports {
 		kr.Readings = append(kr.Readings, MeterReading{
-			MeterPointID: r.MeterPointID,
-			Room:         r.Room,
-			Previous:     r.CurrentMonth.Previous,
-			Current:      r.CurrentReading,
+			MeterPointID:   r.MeterPointID,
+			Room:           r.Room,
+			Previous:       r.CurrentMonth.Previous,
+			Current:        r.CurrentReading,
+			RawConsumption: r.CurrentMonth.RawConsumption,
+			Factor:         r.CurrentMonth.Factor,
+			Consumption:    r.CurrentMonth.Consumption,
 		})
 	}
 

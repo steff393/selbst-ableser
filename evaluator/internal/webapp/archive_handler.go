@@ -33,6 +33,12 @@ type archivePageData struct {
 	HasLastBackup  bool
 	ImportReport   *archiveImportReportView
 	CorrectionRSSI int // the sentinel correction.RSSI, for the correction form's own explanation
+
+	// Filter and Presets fill the Ausschnitt form's Von/Bis the way the
+	// "Zählerstände" page picks its range: the same quick picks, the same
+	// default of 90 days
+	Filter  readingsFilter
+	Presets []readingsPreset
 }
 
 type archiveImportReportView struct {
@@ -58,11 +64,14 @@ func (a *App) handleArchiveOverview(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	data, err := a.archivePageData(sess, "")
+	filter, errMsg := parseReadingsFilter(r, a.today())
+	data, err := a.archivePageData(sess, errMsg)
 	if err != nil {
 		a.renderTechnicalError(w, sess, err)
 		return
 	}
+	data.Filter = filter
+	data.Presets = readingsPresets(a.today(), data.Stats, filter)
 	a.render(w, "archive.html", data)
 }
 
@@ -72,7 +81,10 @@ func (a *App) archivePageData(sess *access.Session, errMsg string) (archivePageD
 		return archivePageData{}, err
 	}
 
-	data := archivePageData{Base: a.base("Archiv", sess), Stats: stats, Error: errMsg, CorrectionRSSI: correction.RSSI}
+	today := a.today()
+	filter := readingsFilter{From: today.AddDays(-(readingsDefaultRangeDays - 1)), To: today}
+	data := archivePageData{Base: a.base("Archiv", sess), Stats: stats, Error: errMsg, CorrectionRSSI: correction.RSSI,
+		Filter: filter, Presets: readingsPresets(today, stats, filter)}
 	if a.ArchivePath != "" {
 		if fi, err := os.Stat(a.ArchivePath); err == nil {
 			data.StorageBytes = fi.Size()

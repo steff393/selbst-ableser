@@ -224,7 +224,7 @@ func TestComputeWeeklyStatus_LockedVault(t *testing.T) {
 	}
 }
 
-func TestComputeWeeklyStatus_NeverReceivedAndSilentAndOK(t *testing.T) {
+func TestComputeWeeklyStatus_NeverReceivedAndSilentAndErrorAndOK(t *testing.T) {
 	store, err := archive.OpenStore(filepath.Join(t.TempDir(), "archive.db"))
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
@@ -233,11 +233,17 @@ func TestComputeWeeklyStatus_NeverReceivedAndSilentAndOK(t *testing.T) {
 
 	today := mustDay(t, "2025-06-15")
 	// 90000002 last sent long enough ago to count as silent; 90000003 sent
-	// today and counts as OK; 90000001 has never sent at all.
+	// today and counts as OK; 90000001 has never sent at all; 90000004 sent
+	// today with "permanent error" in its status byte.
 	if _, err := store.InsertHistorical(archive.Entry{MeterID: "90000002", Day: mustDay(t, "2025-06-01"), RawHex: "aa"}); err != nil {
 		t.Fatalf("InsertHistorical: %v", err)
 	}
 	if _, err := store.InsertHistorical(archive.Entry{MeterID: "90000003", Day: today, RawHex: "aa"}); err != nil {
+		t.Fatalf("InsertHistorical: %v", err)
+	}
+	// Cleartext, short header with status 0x08, one volume record
+	const statusErrorHex = "1644934401000090" + "0107" + "7a01080000" + "2f2f041310000000"
+	if _, err := store.InsertHistorical(archive.Entry{MeterID: "90000004", Day: today, RawHex: statusErrorHex}); err != nil {
 		t.Fatalf("InsertHistorical: %v", err)
 	}
 
@@ -248,11 +254,13 @@ func TestComputeWeeklyStatus_NeverReceivedAndSilentAndOK(t *testing.T) {
 			{ID: "mp1", UnitID: "u1", Kind: masterdata.KindHeatCostAllocator},
 			{ID: "mp2", UnitID: "u1", Kind: masterdata.KindColdWater},
 			{ID: "mp3", UnitID: "u1", Kind: masterdata.KindHotWater},
+			{ID: "mp4", UnitID: "u1", Kind: masterdata.KindColdWater},
 		},
 		Meters: []masterdata.Meter{
 			{Number: "90000001", MeterPointID: "mp1", InstalledAt: mustDay(t, "2024-01-01")},
 			{Number: "90000002", MeterPointID: "mp2", InstalledAt: mustDay(t, "2024-01-01")},
 			{Number: "90000003", MeterPointID: "mp3", InstalledAt: mustDay(t, "2024-01-01")},
+			{Number: "90000004", MeterPointID: "mp4", InstalledAt: mustDay(t, "2024-01-01")},
 		},
 	}
 	if err := masterdata.Save(mdPath, md, "a sufficiently long password"); err != nil {
@@ -267,9 +275,12 @@ func TestComputeWeeklyStatus_NeverReceivedAndSilentAndOK(t *testing.T) {
 	if err != nil {
 		t.Fatalf("computeWeeklyStatus: %v", err)
 	}
-	want := WeeklyStatusCounts{NeverReceived: 1, Silent: 1, OK: 1, MonthlyReminderConfirmed: true}
+	want := WeeklyStatusCounts{NeverReceived: 1, Silent: 1, Error: 1, OK: 1, MonthlyReminderConfirmed: true}
 	if counts != want {
 		t.Errorf("computeWeeklyStatus = %+v, want %+v", counts, want)
+	}
+	if body := weeklyStatusBody(counts); !strings.Contains(body, "1 Zähler: Fehler gemeldet") {
+		t.Errorf("weekly body does not list the error: %q", body)
 	}
 }
 

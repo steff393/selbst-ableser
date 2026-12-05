@@ -26,6 +26,8 @@
   </div>
 </div>
 
+{{if .Provisional}}<p class="flash">Vorläufig: {{monthLabel .Month}} ist noch nicht abgeschlossen{{if .DataUntil}}, Daten bis {{.DataUntil}}{{end}}. Die Werte ändern sich bis zum Monatsende. Mieter sehen den Monat erst ab dem 1. des Folgemonats.</p>{{end}}
+
 {{if .Kinds}}
 <div class="stat-grid">
   {{range .Totals}}
@@ -41,35 +43,6 @@
     {{if .TotalAreaM2}}<div class="hint">{{number .TotalAreaM2}} m² gesamt</div>{{end}}
   </div>
 </div>
-
-{{if .Charts}}
-<section class="card">
-  <h2>Jahresverlauf der Gesamtanlage</h2>
-  {{range .Charts}}
-  <div class="screen-only">
-    <h3 style="margin-top: 1rem;">{{kindLabel .Kind}}: {{.Year}} im Vergleich zu {{.PriorYear}}</h3>
-    <div class="uvi-chart-container" id="{{.DOMID}}"
-         role="group" aria-label="Jahresverlauf {{kindLabel .Kind}}, gesamte Anlage, interaktives Diagramm; Werte auch als Tabelle unten verfügbar"></div>
-    <details style="margin-top: 0.5rem;">
-      <summary>Werte als Tabelle</summary>
-      <table class="list" style="margin-top: 0.5rem;">
-        <thead><tr><th>Monat</th><th>{{.Year}}</th><th>{{.PriorYear}}</th></tr></thead>
-        <tbody>
-        {{$kind := .Kind}}
-        {{range .Rows}}
-        <tr>
-          <td>{{.MonthName}}</td>
-          <td>{{if .Current.Found}}{{consumption $kind .Current.Value}}{{else}}<span class="hint">–</span>{{end}}</td>
-          <td>{{if .Prior.Found}}{{consumption $kind .Prior.Value}}{{else}}<span class="hint">–</span>{{end}}</td>
-        </tr>
-        {{end}}
-        </tbody>
-      </table>
-    </details>
-  </div>
-  {{end}}
-</section>
-{{end}}
 
 <section class="card">
   <h2>Wohnungen</h2>
@@ -108,6 +81,35 @@
     </tbody>
   </table>
 </section>
+
+{{if .Charts}}
+<section class="card">
+  <h2>Jahresverlauf der Gesamtanlage</h2>
+  {{range .Charts}}
+  <div class="screen-only">
+    <h3 style="margin-top: 1rem;">{{kindLabel .Kind}}: {{.Year}} im Vergleich zu {{.PriorYear}}</h3>
+    <div class="uvi-chart-container" id="{{.DOMID}}"
+         role="group" aria-label="Jahresverlauf {{kindLabel .Kind}}, gesamte Anlage, interaktives Diagramm; Werte auch als Tabelle unten verfügbar"></div>
+    <details style="margin-top: 0.5rem;">
+      <summary>Werte als Tabelle</summary>
+      <table class="list" style="margin-top: 0.5rem;">
+        <thead><tr><th>Monat</th><th>{{.Year}}</th><th>{{.PriorYear}}</th></tr></thead>
+        <tbody>
+        {{$kind := .Kind}}
+        {{range .Rows}}
+        <tr>
+          <td>{{.MonthName}}</td>
+          <td>{{if .Current.Found}}{{consumption $kind .Current.Value}}{{else}}<span class="hint">–</span>{{end}}</td>
+          <td>{{if .Prior.Found}}{{consumption $kind .Prior.Value}}{{else}}<span class="hint">–</span>{{end}}</td>
+        </tr>
+        {{end}}
+        </tbody>
+      </table>
+    </details>
+  </div>
+  {{end}}
+</section>
+{{end}}
 {{else}}
 <section class="card">
   <p>Für {{monthLabel .Month}} liegen keine Werte vor.</p>

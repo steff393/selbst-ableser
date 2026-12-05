@@ -7,13 +7,15 @@ import (
 	"math"
 	"net/http"
 	"path"
+	"strconv"
+	"strings"
 
 	"selbst-ableser/internal/masterdata"
 )
 
 var templateFuncs = template.FuncMap{
 	"percent":   func(v float64) string { return fmt.Sprintf("%+.0f %%", v) },
-	"number":    func(v float64) string { return fmt.Sprintf("%.1f", v) },
+	"number":    func(v float64) string { return decimalComma(fmt.Sprintf("%.1f", v)) },
 	"abs":       func(v float64) float64 { return math.Abs(v) },
 	"add":       func(a, b int) int { return a + b },
 	"sub":       func(a, b int) int { return a - b },
@@ -36,6 +38,53 @@ var templateFuncs = template.FuncMap{
 	"countsKWh":   func(k masterdata.Kind) bool { return k.CountsKWh() },
 	"monthLabel":  germanMonthLabel,
 	"bytesHuman":  bytesHuman,
+	// signedPercent and kindClass are the compact UVI's (uvi_compact.html)
+	"signedPercent": signedPercent,
+	"kindClass":     kindClass,
+	"factor":        factorLabel,
+	// comma turns the decimal points of a printf result into commas
+	"comma": decimalComma,
+	// day writes a day German, "30.11.2026"
+	"day": formatDay,
+}
+
+// decimalComma writes the decimal points of formatted numbers as German
+// decimal commas; the numbers are formatted without thousands separators,
+// so every point in s is a decimal point.
+func decimalComma(s string) string { return strings.ReplaceAll(s, ".", ",") }
+
+// factorLabel formats a meter's factor as entered in the master data, with
+// a decimal comma: "0,75", "1,2", "1".
+func factorLabel(v float64) string {
+	return decimalComma(strconv.FormatFloat(v, 'f', -1, 64))
+}
+
+// signedPercent formats a percent change for the compact UVI: rounded,
+// always signed, with a real minus sign (U+2212) rather than a hyphen, and
+// "±0 %" for what rounds to no change.
+func signedPercent(v float64) string {
+	r := math.Round(v)
+	switch {
+	case r > 0:
+		return fmt.Sprintf("+%.0f %%", r)
+	case r < 0:
+		return fmt.Sprintf("−%.0f %%", -r)
+	default:
+		return "±0 %"
+	}
+}
+
+// kindClass names a kind's colour on the compact UVI: heat (both ways
+// heating is measured), hot or cold water.
+func kindClass(k masterdata.Kind) string {
+	switch k {
+	case masterdata.KindHeatCostAllocator, masterdata.KindHeatMeter:
+		return "heat"
+	case masterdata.KindHotWater:
+		return "hot"
+	default:
+		return "cold"
+	}
 }
 
 // unitLabel names the unit a meter point belongs to, for display. A meter
@@ -78,7 +127,7 @@ func consumptionLabel(k masterdata.Kind, v any) string {
 		f = float64(n)
 	}
 	divisor, decimals := chartScale(k)
-	return fmt.Sprintf("%.*f", decimals, f/divisor)
+	return decimalComma(fmt.Sprintf("%.*f", decimals, f/divisor))
 }
 
 // kindLabel is the German display label for a consumption kind, shared

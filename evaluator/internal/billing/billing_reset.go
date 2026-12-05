@@ -2,6 +2,7 @@ package billing
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 
 	"selbst-ableser/internal/archive"
@@ -57,7 +58,8 @@ type BillingResetValue struct {
 // whichever telegram family it belongs to: a standard record set carries
 // it under storage number 1, a manufacturer-specific frame wherever that
 // manufacturer puts it. ok is false, without an error, for a telegram that
-// simply does not carry one.
+// simply does not carry one; an error from decoding the content wraps
+// errUndecodable, as in ReadValue.
 func ReadBillingReset(entry archive.Entry, key [16]byte) (BillingResetValue, bool, error) {
 	raw, err := hex.DecodeString(entry.RawHex)
 	if err != nil {
@@ -76,7 +78,7 @@ func ReadBillingReset(entry archive.Entry, key [16]byte) (BillingResetValue, boo
 	if !ok {
 		reset, ok, err := decode.ManufacturerBillingReset(telegram.Manufacturer(frame.Identity().M), raw)
 		if err != nil || !ok {
-			return BillingResetValue{}, false, err
+			return BillingResetValue{}, false, undecodable(err)
 		}
 		return BillingResetValue{
 			Value:   reset.Reading.Value,
@@ -90,13 +92,21 @@ func ReadBillingReset(entry archive.Entry, key [16]byte) (BillingResetValue, boo
 	// of it (see decode.Standard).
 	reading, found, err := decode.BillingResetValue(records)
 	if err != nil {
-		return BillingResetValue{}, false, err
+		return BillingResetValue{}, false, undecodable(err)
 	}
 	if !found {
-		return BillingResetValue{}, false, walkErr
+		return BillingResetValue{}, false, undecodable(walkErr)
 	}
 	out := BillingResetValue{Value: reading.Value}
-	if date, ok, err := decode.BillingResetDate(records); err == nil && ok {
+	date, ok, err := decode.BillingResetDate(records)
+	if err != nil {
+		// A date record without a valid date marks a due date that was
+		// never set (Engelmann sends FF FF or 00 00 there), and the
+		// value beside it is a placeholder 0, not a frozen reading.
+		// Without a date FindBillingReset would accept it for any period.
+		return BillingResetValue{}, false, nil
+	}
+	if ok {
 		out.Date, out.HasDate = date, true
 	}
 	return out, true, nil
@@ -125,11 +135,12 @@ func FindBillingReset(store *archive.Store, meterNumber string, key [16]byte, re
 		if !found {
 			continue
 		}
+		// Undecodable counts as carrying no frozen value, as in FindReading
 		reset, ok, err := ReadBillingReset(entry, key)
-		if err != nil {
+		if err != nil && !errors.Is(err, errUndecodable) {
 			return BillingResetValue{}, false, fmt.Errorf("billing: meter %s, day %s: %w", meterNumber, day, err)
 		}
-		if !ok {
+		if err != nil || !ok {
 			continue // present but carries no frozen value: keep looking
 		}
 		if reset.HasDate && !sameDay(reset.Date, resetDay) {

@@ -43,6 +43,7 @@ window.SA_READINGS = {{.RowsJSON}};
 window.SA_METER_SUMMARY = {{.MeterSummaryJSON}};
 window.SA_UNIT_ORDER = {{.UnitOrderJSON}};
 window.SA_READINGS_RANGE = {from: "{{.Filter.From}}", to: "{{.Filter.To}}"};
+window.SA_READINGS_DELETE = {url: "/operator/readings/delete", csrf: "{{.CSRFToken}}"};
 </script>
 <script src="/static/readings.js"></script>
 {{end}}

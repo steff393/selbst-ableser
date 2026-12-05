@@ -77,7 +77,7 @@ func TestBuildReadingRowsResolvesAssignedMeter(t *testing.T) {
 	md.Units = append(md.Units, masterdata.Unit{ID: "u1", Name: "Erdgeschoss", AreaM2: 50})
 	md.MeterPoints = append(md.MeterPoints, masterdata.MeterPoint{ID: "mp1", UnitID: "u1", Room: "Bad", Kind: masterdata.KindHeatCostAllocator})
 	md.Meters = append(md.Meters, masterdata.Meter{
-		Number: "90000001", MeterPointID: "mp1", AESKey: key, InstalledAt: mustDayT(t, "2025-01-01"), FreezeMonth: 12,
+		Number: "90000001", MeterPointID: "mp1", AESKey: key, InstalledAt: mustDayT(t, "2025-01-01"), FreezeMonth: 12, Factor: 1.25,
 	})
 	if err := app.Vault.Save(mdPath, md); err != nil {
 		t.Fatalf("Save: %v", err)
@@ -107,8 +107,8 @@ func TestBuildReadingRowsResolvesAssignedMeter(t *testing.T) {
 	if row.FreezeMonth != 12 {
 		t.Errorf("row.FreezeMonth = %d, want 12 from the meter's master data", row.FreezeMonth)
 	}
-	if s := summarizeMeters(rows); len(s) != 1 || s[0].FreezeMonth != 12 {
-		t.Errorf("summarizeMeters = %+v, want the Stichtag month carried over", s)
+	if s := summarizeMeters(rows); len(s) != 1 || s[0].FreezeMonth != 12 || s[0].Factor != 1.25 {
+		t.Errorf("summarizeMeters = %+v, want the Stichtag month and the factor carried over", s)
 	}
 	if row.DeviceType != "HKV" {
 		t.Errorf("DeviceType = %q, want HKV (medium byte 0x08 in the fixture)", row.DeviceType)
@@ -155,6 +155,33 @@ func TestBuildReadingRowsShowsUnassignedMeterWithBlankFields(t *testing.T) {
 	}
 }
 
+// TestBuildReadingRowsMarksTelegramsReportingAnError: the status byte is
+// readable without a key, so even an unassigned meter's error shows.
+func TestBuildReadingRowsMarksTelegramsReportingAnError(t *testing.T) {
+	app, mdPath := newTestApp(t)
+	if err := app.Vault.Unlock(mdPath, testPassword); err != nil {
+		t.Fatalf("Unlock: %v", err)
+	}
+	// Cleartext, short header, one volume record; status 0x08 (permanent
+	// error) on the first day, 0x00 on the second
+	for day, status := range map[string]string{"2025-06-15": "08", "2025-06-16": "00"} {
+		rawHex := "1644934401000090" + "0107" + "7a01" + status + "0000" + "2f2f041310000000"
+		d := mustDayT(t, day)
+		if _, err := app.Store.InsertHistorical(archive.Entry{MeterID: "90000001", Day: d, ReceivedAt: dayTimeT(t, d), RSSI: -80, RawHex: rawHex}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	md, _ := app.Vault.Get()
+	rows, err := app.buildReadingRows(md, readingsFilter{From: mustDayT(t, "2025-01-01"), To: mustDayT(t, "2025-12-31")})
+	if err != nil {
+		t.Fatalf("buildReadingRows: %v", err)
+	}
+	if len(rows) != 2 || !rows[0].Error || rows[1].Error {
+		t.Errorf("rows = %+v, want an error on 2025-06-15 only", rows)
+	}
+}
+
 // TestBuildReadingRowsAppliesMeterIDFilter covers the one filter dimension
 // buildReadingRows still applies server-side: an explicit MeterIDs
 // allow-list, as used by the CSV export to match exactly the meters
@@ -196,7 +223,7 @@ func TestBuildReadingRowsAppliesMeterIDFilter(t *testing.T) {
 	}
 }
 
-func TestParseReadingsFilterDefaultsToHalfYearRange(t *testing.T) {
+func TestParseReadingsFilterDefaultsTo90Days(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/operator/readings", nil)
 	today := mustDayT(t, "2025-12-31")
 	f, errMsg := parseReadingsFilter(req, today)
@@ -206,9 +233,12 @@ func TestParseReadingsFilterDefaultsToHalfYearRange(t *testing.T) {
 	if f.To != today {
 		t.Errorf("To = %s, want %s", f.To, today)
 	}
-	wantFrom := today.AddDays(-180)
+	wantFrom := today.AddDays(-89)
 	if f.From != wantFrom {
-		t.Errorf("From = %s, want %s (180 days back)", f.From, wantFrom)
+		t.Errorf("From = %s, want %s (90 days, today included)", f.From, wantFrom)
+	}
+	if p := readingsPresets(today, archive.Stats{}, f); !p[1].Active || p[1].Label != "90 Tage" {
+		t.Errorf("the default range should be the selected 90-day quick pick: %+v", p)
 	}
 }
 
@@ -311,7 +341,9 @@ func waterPayload(bcdValue [4]byte) []byte {
 // setupKeyDayFixture builds one unit with four meter points: a heat cost
 // allocator read exactly on the Stichtag, a cold-water meter whose last
 // telegram before it is two days old, an allocator with no telegram at
-// all, and a meter removed before the Stichtag.
+// all, and a meter removed before the Stichtag. The first allocator has a
+// factor, the water meter has none, and the silent allocator has one but
+// no reading to rate.
 func setupKeyDayFixture(t *testing.T) (*App, telegram.Day) {
 	t.Helper()
 	app, mdPath := newTestApp(t)
@@ -329,9 +361,9 @@ func setupKeyDayFixture(t *testing.T) (*App, telegram.Day) {
 		masterdata.MeterPoint{ID: "mp3", UnitID: "u1", Room: "Wohnen", Kind: masterdata.KindHeatCostAllocator},
 	)
 	md.Meters = append(md.Meters,
-		masterdata.Meter{Number: "90000001", MeterPointID: "mp1", AESKey: key},
+		masterdata.Meter{Number: "90000001", MeterPointID: "mp1", AESKey: key, Factor: 2.5},
 		masterdata.Meter{Number: "90000002", MeterPointID: "mp2", AESKey: key},
-		masterdata.Meter{Number: "90000003", MeterPointID: "mp3", AESKey: key, InstalledAt: removed},
+		masterdata.Meter{Number: "90000003", MeterPointID: "mp3", AESKey: key, InstalledAt: removed, Factor: 1.2},
 		masterdata.Meter{Number: "90000009", MeterPointID: "mp3", AESKey: key, RemovedAt: &removed, EndReading: &endReading},
 	)
 	if err := app.Vault.Save(mdPath, md); err != nil {
@@ -401,17 +433,35 @@ func TestReadingsKeyDayExportProducesCSV(t *testing.T) {
 	if len(lines) != 4 {
 		t.Fatalf("got %d lines, want header + 3 meters:\n%s", len(lines), raw)
 	}
-	if !strings.HasPrefix(lines[0], bom+"Wohnung;Zählerplatz;Raum;Art;Zähler;Stichtag;Zählerstand;Einheit;Telegramm vom;Hinweis") {
+	if !strings.HasPrefix(lines[0], bom+"Wohnung;Zählerplatz;Raum;Art;Zähler;Stichtag;Zählerstand;Einheit;Faktor;Stand bewertet;Telegramm vom;Hinweis") {
 		t.Errorf("header = %q", lines[0])
 	}
-	if !strings.HasPrefix(lines[1], "Erdgeschoss;mp1;Bad;Heizung;90000001;31.12.2025;100;Einheiten;31.12.2025;") {
+	if !strings.HasPrefix(lines[1], "Erdgeschoss;mp1;Bad;Heizung;90000001;31.12.2025;100;Einheiten;2,5;250;31.12.2025;") {
 		t.Errorf("exact-day line = %q", lines[1])
 	}
-	if !strings.Contains(lines[2], ";90000002;31.12.2025;12,345;m³;29.12.2025;") {
+	if !strings.Contains(lines[2], ";90000002;31.12.2025;12,345;m³;;;29.12.2025;") {
 		t.Errorf("lookback line = %q", lines[2])
 	}
-	if !strings.Contains(lines[3], ";90000003;31.12.2025;;Einheiten;;kein auswertbarer Wert") {
+	if !strings.Contains(lines[3], ";90000003;31.12.2025;;Einheiten;1,2;;;kein auswertbarer Wert") {
 		t.Errorf("missing line = %q", lines[3])
+	}
+}
+
+func TestRatedReading(t *testing.T) {
+	cases := []struct {
+		kind   masterdata.Kind
+		raw    int64
+		factor float64
+		want   string
+	}{
+		{masterdata.KindHeatCostAllocator, 312, 2.933, "915,096"},
+		{masterdata.KindHeatCostAllocator, 0, 2.933, "0"},
+		{masterdata.KindHotWater, 12345, 2, "24,69"}, // liters, rated in m³ like the reading beside it
+	}
+	for _, c := range cases {
+		if got := ratedReading(c.kind, c.raw, c.factor); got != c.want {
+			t.Errorf("ratedReading(%v, %d, %v) = %q, want %q", c.kind, c.raw, c.factor, got, c.want)
+		}
 	}
 }
 

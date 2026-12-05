@@ -9,7 +9,10 @@
 // was updated.
 package buildinfo
 
-import "runtime/debug"
+import (
+	"runtime/debug"
+	"time"
+)
 
 // release is set at link time for a tagged build:
 //
@@ -19,6 +22,20 @@ import "runtime/debug"
 // into any binary built from a work tree, rather than inventing a number
 // that would claim more than it knows.
 var release string
+
+// built is the local time of the build, set at link time the same way
+// (release.ps1 always does): -X …buildinfo.built=2026-12-01T21:30:00. It
+// tells builds of one revision apart and leads to the commits of that day.
+var built string
+
+// Built is the build time as "02.01.2006 15:04", "" when none was linked in.
+func Built() string {
+	t, err := time.Parse("2006-01-02T15:04:05", built)
+	if err != nil {
+		return ""
+	}
+	return t.Format("02.01.2006 15:04")
+}
 
 // Version identifies this build: a release name when one was linked in,
 // otherwise a development marker carrying the source revision and whether

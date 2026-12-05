@@ -159,3 +159,63 @@ func TestLiveRowShowsQundisHeatMeterValue(t *testing.T) {
 		t.Error("a telegram without signal strength reported one")
 	}
 }
+
+// An installation set to the compact UVI shows its tenants the month's
+// figure in kWh with the comparisons § 6a HeizkostenV asks for, the notes
+// of the full UVI, and neither the year chart nor the meter readings.
+func TestCompactUVI(t *testing.T) {
+	app, mdPath := newTestApp(t)
+	app.Now = func() time.Time { return mustDayTimeT(t, "2026-08-15") }
+
+	key := [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+	md := masterdata.MasterData{
+		Units:       []masterdata.Unit{{ID: "u1", Name: "Wohnung 1", AreaM2: 50}},
+		MeterPoints: []masterdata.MeterPoint{{ID: "mp1", UnitID: "u1", Room: "Wohnzimmer", Kind: masterdata.KindHeatCostAllocator}},
+		Meters:      []masterdata.Meter{{Number: "90000001", MeterPointID: "mp1", AESKey: key, InstalledAt: mustDayT(t, "2024-01-01")}},
+		Accesses:    []masterdata.Access{{Token: "AAAA-BBBB-CCCC", UnitID: "u1", Start: mustDayT(t, "2020-01-01")}},
+		Building:    masterdata.Building{HeatingKWhPerUnit: 2, UVICompact: true},
+	}
+	if err := masterdata.Save(mdPath, md, testPassword); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if err := app.Vault.Unlock(mdPath, testPassword); err != nil {
+		t.Fatalf("Unlock: %v", err)
+	}
+	for day, value := range map[string]int64{"2026-03-31": 100, "2026-04-30": 120, "2026-05-31": 150} {
+		if _, err := app.Store.InsertHistorical(archive.Entry{MeterID: "90000001", Day: mustDayT(t, day), RawHex: buildEncryptedTelegramHexForExportTest(t, key, value)}); err != nil {
+			t.Fatalf("InsertHistorical: %v", err)
+		}
+	}
+
+	page := tenantUVIPage(t, app)
+	for _, want := range []string{
+		"Mai 2026",
+		`class="uvc-kind uvc-heat"`,
+		"60<small>kWh</small>",         // May: 30 units at 2 kWh each
+		"aus 30 Einheiten umgerechnet", // without a footnote mark
+		"40 kWh",                       // April, the prior month, also in kWh
+		"&#43;50 %",                    // html/template escapes the plus sign
+		"Vorjahresmonat",
+		"Durchschnittsnutzer",
+		"Umrechnung von Heizkostenverteiler-Einheiten",
+		"Rein informativ",
+		"<h2>Zählerstände</h2>", // the readings, as on the full page
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	for _, unwanted := range []string{"uvi-chart", "umgerechnet<sup>"} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("page contains %q", unwanted)
+		}
+	}
+}
+
+func TestSignedPercent(t *testing.T) {
+	for v, want := range map[float64]string{38.2: "+38 %", -6.4: "−6 %", 0.3: "±0 %", -0.4: "±0 %"} {
+		if got := signedPercent(v); got != want {
+			t.Errorf("signedPercent(%v) = %q, want %q", v, got, want)
+		}
+	}
+}

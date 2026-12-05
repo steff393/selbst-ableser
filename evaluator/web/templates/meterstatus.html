@@ -19,6 +19,10 @@
     <div class="stat-label">Nie empfangen</div>
     <div class="stat-value"><span class="badge badge-danger"><span class="badge-dot"></span>{{len .NeverSeen}}</span></div>
   </div>
+  <div class="stat">
+    <div class="stat-label">Fehler gemeldet</div>
+    <div class="stat-value"><span class="badge badge-danger"><span class="badge-dot"></span>{{len .Error}}</span></div>
+  </div>
 </div>
 
 <section class="card">
@@ -26,6 +30,14 @@
   <table class="list">
     <tr><th>Wohnung</th><th>Raum</th><th>Zähler</th></tr>
     {{range .NeverSeen}}<tr><td>{{.UnitName}}</td><td>{{.Room}}</td><td>{{.MeterNumber}}</td></tr>{{else}}<tr><td colspan="3" class="empty-row">Keine.</td></tr>{{end}}
+  </table>
+</section>
+
+<section class="card">
+  <h2>Fehler gemeldet</h2>
+  <table class="list">
+    <tr><th>Wohnung</th><th>Raum</th><th>Zähler</th><th>Letzter Empfang</th></tr>
+    {{range .Error}}<tr><td>{{.UnitName}}</td><td>{{.Room}}</td><td>{{.MeterNumber}}</td><td>{{.LastSeen}}</td></tr>{{else}}<tr><td colspan="4" class="empty-row">Keine.</td></tr>{{end}}
   </table>
 </section>
 

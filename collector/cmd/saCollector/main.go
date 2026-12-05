@@ -737,10 +737,15 @@ func (l *liveSettings) triggerRequested() <-chan struct{} {
 }
 
 // versionLabel is buildinfo.Version with a stand-in for the one case that
-// carries no identification at all (a `go run`, which stamps no revision).
+// carries no identification at all (a `go run`, which stamps no revision),
+// followed by the build time where one was linked in.
 func versionLabel() string {
-	if v := buildinfo.Version(); v != "" {
-		return v
+	v := buildinfo.Version()
+	if v == "" {
+		v = "unbekannt"
 	}
-	return "unbekannt"
+	if b := buildinfo.Built(); b != "" {
+		v += " vom " + b
+	}
+	return v
 }

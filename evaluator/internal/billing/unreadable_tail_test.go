@@ -54,3 +54,34 @@ func TestReadValueReportsAWalkErrorWhenNothingWasFound(t *testing.T) {
 		t.Error("expected the walk error to be reported when no value was found")
 	}
 }
+
+// FindReading skips a telegram ReadValue reports an error for and takes the
+// day before, instead of failing every figure built on this meter: one
+// undecodable telegram (2026-10-29, "unsupported DIF data field") once made
+// the whole UVI a technical error.
+func TestFindReadingSkipsAnUndecodableTelegram(t *testing.T) {
+	store := testStore(t)
+	const header = "1044934401020304010778"
+	good := header + "0413e8030000"        // volume, 1000 l
+	bad := "0b44934401020304010778" + "64" // nothing readable, walk error
+	insertEntry(t, store, "04030201", mustDay(t, "2026-10-28"), good)
+	insertEntry(t, store, "04030201", mustDay(t, "2026-10-29"), bad)
+
+	v, found, err := FindReading(store, "04030201", [16]byte{}, mustDay(t, "2026-10-29"), 5)
+	if err != nil {
+		t.Fatalf("FindReading: %v", err)
+	}
+	if !found || v.Day != "2026-10-28" || v.Value != 1000 {
+		t.Errorf("got %+v, found %v; want 1000 from 2026-10-28", v, found)
+	}
+}
+
+// A broken archive entry is still an error: that is a defect of the
+// archive, not a telegram this system cannot read.
+func TestFindReadingReportsABrokenArchiveEntry(t *testing.T) {
+	store := testStore(t)
+	insertEntry(t, store, "04030201", mustDay(t, "2026-10-29"), "zz")
+	if _, _, err := FindReading(store, "04030201", [16]byte{}, mustDay(t, "2026-10-29"), 5); err == nil {
+		t.Error("expected an error for invalid archived hex")
+	}
+}

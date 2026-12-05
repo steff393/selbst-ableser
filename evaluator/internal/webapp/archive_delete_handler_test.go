@@ -102,6 +102,75 @@ func TestArchiveDeleteRequiresLogin(t *testing.T) {
 	}
 }
 
+// TestReadingsDeleteRemovesExactlyTheSentDays: the Zählerstände page's
+// trash cans send one meter and its days; another meter's entry of the same
+// day and the meter's other days stay.
+func TestReadingsDeleteRemovesExactlyTheSentDays(t *testing.T) {
+	app, _ := newTestApp(t)
+	for _, e := range []archive.Entry{
+		{MeterID: "90000001", Day: mustDayT(t, "2025-01-15"), RawHex: "aa"},
+		{MeterID: "90000001", Day: mustDayT(t, "2025-01-16"), RawHex: "ab"},
+		{MeterID: "90000001", Day: mustDayT(t, "2025-01-17"), RawHex: "ac"},
+		{MeterID: "90000002", Day: mustDayT(t, "2025-01-15"), RawHex: "bb"},
+	} {
+		if _, err := app.Store.InsertHistorical(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	srv := httptest.NewServer(app.Routes())
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	loginAsOperator(t, client, srv.URL)
+	sess := lookupSession(t, app, jar, srv.URL)
+
+	resp, err := client.PostForm(srv.URL+"/operator/readings/delete", url.Values{
+		"csrf_token": {sess.CSRFToken},
+		"meter":      {"90000001"},
+		"day":        {"2025-01-15", "2025-01-17"},
+	})
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(raw)) != `{"deleted":2}` {
+		t.Errorf("response = %d %s, want 200 {\"deleted\":2}", resp.StatusCode, raw)
+	}
+	for _, c := range []struct {
+		meter, day string
+		want       bool
+	}{
+		{"90000001", "2025-01-15", false},
+		{"90000001", "2025-01-16", true},
+		{"90000001", "2025-01-17", false},
+		{"90000002", "2025-01-15", true},
+	} {
+		if _, found, err := app.Store.Get(c.meter, mustDayT(t, c.day)); err != nil || found != c.want {
+			t.Errorf("meter %s on %s: found=%v err=%v, want found=%v", c.meter, c.day, found, err, c.want)
+		}
+	}
+
+	// without the CSRF token, or with a bad day, nothing goes
+	for _, form := range []url.Values{
+		{"meter": {"90000001"}, "day": {"2025-01-16"}},
+		{"csrf_token": {sess.CSRFToken}, "meter": {"90000001"}, "day": {"2025-01-16", "16.01.2025"}},
+	} {
+		resp, err := client.PostForm(srv.URL+"/operator/readings/delete", form)
+		if err != nil {
+			t.Fatalf("POST: %v", err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("status = %d, want 400", resp.StatusCode)
+		}
+	}
+	if _, found, _ := app.Store.Get("90000001", mustDayT(t, "2025-01-16")); !found {
+		t.Error("a refused request must not delete anything")
+	}
+}
+
 // TestArchivePurgeRemovesOnlyMetersOutsideTheMasterData: within the
 // chosen range a neighbour's meter goes, a replaced device of our own
 // stays — it is still in the master data with its removal date — and

@@ -14,7 +14,18 @@ type Record struct {
 	Data []byte // raw value bytes, meaning depends on DIF/VIF
 }
 
-const fillerByte = 0x2F
+// Special-function DIFs (EN 13757-3, data field 0xF). None of them is
+// followed by a VIF.
+const (
+	fillerByte = 0x2F
+	// difManufacturerData and difManufacturerDataMore announce that the rest
+	// of the payload is manufacturer-specific data, the latter also that
+	// more records follow in the next telegram.
+	difManufacturerData     = 0x0F
+	difManufacturerDataMore = 0x1F
+	// difGlobalReadout is a readout request, a lone byte without any value
+	difGlobalReadout = 0x7F
+)
 
 var (
 	errShortRecord            = errors.New("decode: payload ends in the middle of a data record")
@@ -44,6 +55,17 @@ func walkRecords(payload []byte) ([]Record, error) {
 		}
 
 		dif := payload[i]
+		switch dif {
+		case difManufacturerData, difManufacturerDataMore:
+			// The rest is the manufacturer's, with no record structure:
+			// kept whole as one record for a manufacturer decoder, and
+			// the walk ends here without an error.
+			records = append(records, Record{DIF: dif, Data: payload[i+1:]})
+			return records, nil
+		case difGlobalReadout:
+			i++
+			continue
+		}
 		cont := dif
 		i++
 		var dife []byte
@@ -157,6 +179,8 @@ func dataLength(dif byte) (length int, variable bool, err error) {
 		return 6, false, nil
 	case 0x7:
 		return 8, false, nil
+	case 0x8:
+		return 0, false, nil // selection for readout: no value
 	case 0x9:
 		return 1, false, nil // 2-digit BCD
 	case 0xA:

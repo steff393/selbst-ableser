@@ -125,6 +125,44 @@ func TestNotifyTestWeeklySendsOutsideItsSchedule(t *testing.T) {
 	}
 }
 
+// TestNotifyTestWeeklyBackupHint checks the wiring between the Backup page
+// and the weekly status: the hint is there before the first download, gone
+// right after it, and back once that download is more than three months old.
+func TestNotifyTestWeeklyBackupHint(t *testing.T) {
+	app, _ := newTestApp(t)
+	app.NotifyConfig.OperatorEmail = "betreiber@example.org"
+	fake := &fakeMailer{}
+	app.Mailer = fake
+	client, srv := operatorClient(t, app)
+	sess := lookupSessionFromClient(t, app, client, srv)
+
+	sendWeekly := func() string {
+		t.Helper()
+		fake.calls = nil
+		postFormBody(t, client, srv.URL+"/operator/notify/test/weekly", sess.CSRFToken)
+		if len(fake.calls) != 1 {
+			t.Fatalf("expected one weekly status, got %d", len(fake.calls))
+		}
+		return fake.calls[0].body
+	}
+
+	if body := sendWeekly(); !strings.Contains(body, "Es wurde noch keine Sicherung erstellt.") {
+		t.Errorf("before any backup, expected the never-backed-up hint, got:\n%s", body)
+	}
+
+	if body := postFormBody(t, client, srv.URL+"/operator/backup/download", sess.CSRFToken); body == "" {
+		t.Fatal("backup download returned nothing")
+	}
+	if body := sendWeekly(); strings.Contains(body, "Sicherung") {
+		t.Errorf("right after a backup, expected no backup hint, got:\n%s", body)
+	}
+
+	app.Now = func() time.Time { return time.Now().AddDate(0, 4, 0) }
+	if body := sendWeekly(); !strings.Contains(body, "älter als 3 Monate") {
+		t.Errorf("four months after the backup, expected the overdue hint, got:\n%s", body)
+	}
+}
+
 func TestNotifyTestWeeklyRequiresOperatorEmail(t *testing.T) {
 	app, _ := newTestApp(t)
 	fake := &fakeMailer{}

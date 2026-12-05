@@ -88,6 +88,13 @@ type Building struct {
 	// (an intentional simplification, not a bug — see docs/architektur.md).
 	HeatingKWhPerUnit float64 `json:"heating_kwh_per_unit"`
 	HotWaterKWhPerM3  float64 `json:"hot_water_kwh_per_m3"`
+
+	// UVICompact shows tenants the compact UVI: only what § 6a Abs. 2
+	// HeizkostenV requires (the month's consumption in kWh, compared with
+	// the prior month, the same month a year earlier and the average
+	// user), without the year chart and the meter readings. The landlord
+	// chooses it for the whole installation, not the tenant.
+	UVICompact bool `json:"uvi_compact,omitempty"`
 }
 
 // EffectiveHeatingKWhPerUnit returns HeatingKWhPerUnit, or 1 if it is
