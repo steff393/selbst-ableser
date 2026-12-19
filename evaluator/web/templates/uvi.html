@@ -151,24 +151,14 @@
 </section>
 {{end}}
 
-{{/* Welche kWh-Aussage stimmt, hängt davon ab, womit die Heizung gemessen
-     wird: Heizkostenverteiler-Einheiten werden umgerechnet, ein
-     Wärmemengenzähler misst kWh selbst. Eine Umrechnung zu behaupten, wo
-     gemessen wurde, wäre in einer Verbrauchsinformation schlicht falsch. */}}
-{{$allocator := false}}{{$heatMeter := false}}
-{{range .Kinds}}{{if isAllocator .Kind}}{{$allocator = true}}{{end}}{{if countsKWh .Kind}}{{$heatMeter = true}}{{end}}{{end}}
 <p class="disclaimer uvi-footnotes">Hinweise zur Verbrauchsinformation:<br>
 <sup>1</sup> Diese Verbrauchsinformation dient der Transparenz über den bisherigen Verbrauch. Sie
 stellt keine Abrechnung dar und begründet keinen Zahlungsanspruch.
-{{if and $allocator $heatMeter}}Der ausgewiesene Verbrauch in kWh basiert bei Heizkostenverteilern auf
-einer rechnerischen Umrechnung ihrer Einheiten; Wärmemengenzähler messen ihn direkt in kWh.
-{{else if $allocator}}Der ausgewiesene Verbrauch in
-kWh basiert auf einer rechnerischen Umrechnung von Heizkostenverteiler-Einheiten und dient der
-Verbrauchsinformation.
-{{else if $heatMeter}}Der ausgewiesene Heizungsverbrauch wird von Wärmemengenzählern direkt in kWh
-gemessen.
-{{end}}Maßgeblich für die Abrechnung ist die Jahresabrechnung.<br>
-<sup>2</sup> Rein informativ, ohne Einfluss auf die Abrechnung.</p>
+Maßgeblich für die Abrechnung ist die Jahresabrechnung.<br>
+<sup>2</sup> Rein informativ, ohne Einfluss auf die Abrechnung.<br>
+<sup>3</sup> Die angezeigten Energiewerte können geschätzte oder berechnete Werte beinhalten (Umrechnung
+Warmwasser m³ nach VDI 2077 Blatt 3.2, Heizkostenverteiler Einheiten nach VDI 2077 Blatt 3.5). Nicht
+angezeigte Werte konnten aufgrund von fehlenden Daten nicht ermittelt werden.</p>
 
 <script>
 // Printing is the PDF export (UI-01): the browser's own "Save as PDF"

@@ -178,3 +178,42 @@ func TestArchiveImportRequiresLogin(t *testing.T) {
 		t.Errorf("expected a redirect to /login, ended up at %s", resp.Request.URL.Path)
 	}
 }
+
+// A funk-ableser's backup.bin goes through the same form; a broken one says what is wrong with it
+func TestArchiveImportTakesBackupBin(t *testing.T) {
+	app, _ := newTestApp(t)
+	srv := httptest.NewServer(app.Routes())
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	loginAsOperator(t, client, srv.URL)
+	sess := lookupSession(t, app, jar, srv.URL)
+
+	telegramOfMeter := "\x0e\x44\x2d\x2c\x78\x56\x34\x12\x01\x07\x7a\x01\x00\x00\x00"
+	good := "FABK\x01\x00\x01\x00" + // one entry: month, 2026-09-21 as Unix time, offset, RSSI, length
+		"\x00\x00\x00\x00" + "\x80\x3f\xb1\x6a" + "\x00\x00\x00\x00" + "\xb9\xff" + "\x0f\x00" + telegramOfMeter
+	for _, c := range []struct{ name, content, want string }{
+		{"damaged", good[:len(good)-1], "unvollständig oder beschädigt"},
+		{"newer", strings.Replace(good, "\x01", "\x02", 1), "neueren Firmware"},
+		{"something else", "nope", "Backup des funk-ableser (.bin)"},
+		{"good", good, "1 neu eingefügt"},
+	} {
+		path := filepath.Join(t.TempDir(), "backup.bin")
+		if err := os.WriteFile(path, []byte(c.content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		body, contentType := buildImportUpload(t, sess.CSRFToken, path)
+		resp, err := client.Post(srv.URL+"/operator/archive/import", contentType, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if !strings.Contains(string(raw), c.want) {
+			t.Errorf("%s: answer lacks %q", c.name, c.want)
+		}
+	}
+	if d, found, err := app.Store.LastSeen("12345678"); err != nil || !found {
+		t.Errorf("not archived: %v %v", d, err)
+	}
+}

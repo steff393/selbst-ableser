@@ -2,6 +2,7 @@ package webapp
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -401,5 +402,36 @@ func TestMasterDataExportIncludesAccessEmail(t *testing.T) {
 	body := getAuditBody(t, client, srv.URL+"/operator/masterdata/export")
 	if !strings.Contains(body, "mieter@example.org") {
 		t.Errorf("expected the access email in the export, got: %s", body)
+	}
+}
+
+// A grant that ends before it starts is named to the operator, and nothing is saved.
+func TestAccessSaveRejectsEndBeforeStart(t *testing.T) {
+	app, mdPath := newTestApp(t)
+	if err := masterdata.Save(mdPath, unitOnlyMasterData("u1", "Wohnung A"), testPassword); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if err := app.Vault.Unlock(mdPath, testPassword); err != nil {
+		t.Fatalf("Unlock: %v", err)
+	}
+
+	client, srv := operatorClient(t, app)
+	sess := lookupSessionFromClient(t, app, client, srv)
+
+	rows := []accessGridRow{{UnitID: "u1", Start: "01.12.2026", End: "01.01.2026"}}
+	res, err := client.PostForm(srv.URL+"/operator/access", url.Values{"csrf_token": {sess.CSRFToken}, "accesses_json": {gridJSON(t, rows)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	body := string(b)
+
+	if want := "Mieter von u1: Das Ende (01.01.2026) liegt vor dem Beginn (01.12.2026)."; !strings.Contains(body, want) {
+		t.Errorf("the page does not say %q", want)
+	}
+	md, _ := app.Vault.Get()
+	if len(md.Accesses) != 0 {
+		t.Errorf("a grant that ends before it starts was saved: %+v", md.Accesses)
 	}
 }

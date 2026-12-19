@@ -52,9 +52,8 @@ func tenantUVIPage(t *testing.T, app *App) string {
 
 // A flat whose heating is measured by a heat meter sees that heating in
 // its consumption information in kWh as read: not divided by 1000 like
-// water, not shown a second time as a "converted" kWh hint, labelled as
-// heating, and without the footnote claiming its kWh were calculated from
-// allocator units — which for this flat would simply be untrue.
+// water, not shown a second time as a "converted" kWh hint, and labelled
+// as heating.
 func TestUVIShowsAHeatMeterInKWh(t *testing.T) {
 	app, mdPath := newTestApp(t)
 	app.Now = func() time.Time { return mustDayTimeT(t, "2026-12-05") }
@@ -84,10 +83,10 @@ func TestUVIShowsAHeatMeterInKWh(t *testing.T) {
 	for _, want := range []string{
 		"November 2026",
 		"Heizung (Wärmemenge)",
-		"1280 kWh",      // November: 1401 - 121, shown as counted
-		"1401 kWh",      // the meter reading in the Zählerstände table
-		"kWh/m²",        // the comparison is an energy comparison
-		"direkt in kWh", // the footnote says what actually happened
+		"1280 kWh",                              // November: 1401 - 121, shown as counted
+		"1401 kWh",                              // the meter reading in the Zählerstände table
+		"kWh/m²",                                // the comparison is an energy comparison
+		"Warmwasser m³ nach VDI 2077 Blatt 3.2", // the notes, the same in every installation
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
@@ -97,45 +96,10 @@ func TestUVIShowsAHeatMeterInKWh(t *testing.T) {
 		"1.280",                            // divided by 1000 as if it were liters
 		"unbekannt",                        // no label for the kind
 		`<div class="hint">1280 kWh</div>`, // the same figure again as a "converted" hint
-		"Umrechnung von Heizkostenverteiler-Einheiten",
 	} {
 		if strings.Contains(page, unwanted) {
 			t.Errorf("page contains %q", unwanted)
 		}
-	}
-}
-
-// The footnote change must not touch an installation with allocators: its
-// wording there stays exactly what it was.
-func TestUVIAllocatorFootnoteUnchanged(t *testing.T) {
-	app, mdPath := newTestApp(t)
-	app.Now = func() time.Time { return mustDayTimeT(t, "2026-08-15") }
-
-	key := [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
-	md := masterdata.MasterData{
-		Units:       []masterdata.Unit{{ID: "u1", Name: "Wohnung 1", AreaM2: 50}},
-		MeterPoints: []masterdata.MeterPoint{{ID: "mp1", UnitID: "u1", Room: "Wohnzimmer", Kind: masterdata.KindHeatCostAllocator}},
-		Meters:      []masterdata.Meter{{Number: "90000001", MeterPointID: "mp1", AESKey: key, InstalledAt: mustDayT(t, "2024-01-01")}},
-		Accesses:    []masterdata.Access{{Token: "AAAA-BBBB-CCCC", UnitID: "u1", Start: mustDayT(t, "2020-01-01")}},
-	}
-	if err := masterdata.Save(mdPath, md, testPassword); err != nil {
-		t.Fatalf("Save: %v", err)
-	}
-	if err := app.Vault.Unlock(mdPath, testPassword); err != nil {
-		t.Fatalf("Unlock: %v", err)
-	}
-	for day, value := range map[string]int64{"2025-12-31": 100, "2026-01-31": 130} {
-		if _, err := app.Store.InsertHistorical(archive.Entry{MeterID: "90000001", Day: mustDayT(t, day), RawHex: buildEncryptedTelegramHexForExportTest(t, key, value)}); err != nil {
-			t.Fatalf("InsertHistorical: %v", err)
-		}
-	}
-
-	page := tenantUVIPage(t, app)
-	if !strings.Contains(page, "Umrechnung von Heizkostenverteiler-Einheiten") {
-		t.Error("the allocator footnote is gone from an allocator installation")
-	}
-	if strings.Contains(page, "direkt in kWh") {
-		t.Error("an allocator installation claims its kWh were measured")
 	}
 }
 
@@ -197,8 +161,8 @@ func TestCompactUVI(t *testing.T) {
 		"&#43;50 %",                    // html/template escapes the plus sign
 		"Vorjahresmonat",
 		"Durchschnittsnutzer",
-		"Umrechnung von Heizkostenverteiler-Einheiten",
 		"Rein informativ",
+		"Warmwasser m³ nach VDI 2077 Blatt 3.2",
 		"<h2>Zählerstände</h2>", // the readings, as on the full page
 	} {
 		if !strings.Contains(page, want) {

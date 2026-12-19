@@ -96,7 +96,7 @@ type swapColumns struct {
 	StartReading int
 
 	// Factor and FreezeMonth are optional. Both belong to the *device*,
-	// not to the place it sits at (see docs/04-fachlogik.md: the billing
+	// not to the place it sits at (the billing
 	// code resolves them per meter and per day precisely so a replacement
 	// can bring its own), so a swap to a different model may change them.
 	// Left out, they are inherited from the outgoing meter, which is what
@@ -456,7 +456,7 @@ func parseFreezeMonth(s string) (int, error) {
 // The incoming meter's Factor and FreezeMonth come from the plan, which
 // took them from the pasted line if it named them and from the outgoing
 // device otherwise. Inheriting is the right default and not more than
-// that: both are properties of the device (docs/04-fachlogik.md resolves
+// that: both are properties of the device (the billing code resolves
 // them per meter and per day for exactly this reason), so a swap to a
 // different model can legitimately change either.
 func applySwaps(md masterdata.MasterData, plans []swapPlan, day telegram.Day) (masterdata.MasterData, int) {

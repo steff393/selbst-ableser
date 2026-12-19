@@ -87,7 +87,7 @@ window.SAUviChart = (function () {
     var svg = svgEl("svg", {
       class: "uvi-chart-svg", viewBox: "0 0 " + W + " " + H,
       role: "img",
-      "aria-label": "Jahresverlauf Heizung " + data.year + " im Vergleich zu " + data.prior_year
+      "aria-label": "Jahresverlauf " + data.year + " im Vergleich zu " + data.prior_year
     });
 
     if (!hasAnyData) {

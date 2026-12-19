@@ -43,5 +43,5 @@ func Bootstrap(path, password string) error {
 			"(exactly 12 characters from the restricted token alphabet) — the login form would " +
 			"never be able to tell the two apart; choose one that doesn't")
 	}
-	return masterdata.Save(path, masterdata.MasterData{}, password)
+	return masterdata.Save(path, masterdata.New(""), password)
 }

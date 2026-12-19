@@ -97,6 +97,13 @@ type Building struct {
 	UVICompact bool `json:"uvi_compact,omitempty"`
 }
 
+// New is the master data of a new installation. It starts with the
+// compact UVI: what the regulation requires, and no more to explain to
+// the tenants; an existing installation keeps the form it has.
+func New(name string) MasterData {
+	return MasterData{Building: Building{Name: name, UVICompact: true}}
+}
+
 // EffectiveHeatingKWhPerUnit returns HeatingKWhPerUnit, or 1 if it is
 // unset (zero) — a fresh installation shows the heat-cost-allocator's raw
 // reading as its kWh figure until the operator enters the real factor
@@ -110,15 +117,17 @@ func (b Building) EffectiveHeatingKWhPerUnit() float64 {
 }
 
 // DefaultHotWaterKWhPerM3 is the hot-water factor of an installation that
-// has not entered its own: §9 Abs. 2 HeizkostenV's substitute formula
-// Q = 2,5 kWh/(m³·K) × (tw − 10 °C), at its usual tw of 60 °C.
-const DefaultHotWaterKWhPerM3 = 125
+// has not entered its own: the heat it takes to warm a cubic metre from 10
+// to 60 °C, 1,163 kWh/(m³·K) × 50 K. Most metering services convert hot
+// water in their monthly consumption information this way, naming VDI 2077
+// Blatt 3.2 as its basis.
+const DefaultHotWaterKWhPerM3 = 58.15
 
 // EffectiveHotWaterKWhPerM3 is EffectiveHeatingKWhPerUnit's counterpart
 // for HotWaterKWhPerM3 — except that unset does not mean 1 here. Unlike a
-// heat-cost-allocator unit, a cubic metre of hot water has a statutory
-// substitute value, and showing m³ as kWh unscaled would be off by two
-// orders of magnitude rather than merely uncalibrated.
+// heat-cost-allocator unit, a cubic metre of hot water has a physical
+// value to fall back on, and showing m³ as kWh unscaled would be far off
+// rather than merely uncalibrated.
 func (b Building) EffectiveHotWaterKWhPerM3() float64 {
 	if b.HotWaterKWhPerM3 == 0 {
 		return DefaultHotWaterKWhPerM3

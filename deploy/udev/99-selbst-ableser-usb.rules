@@ -1,8 +1,7 @@
 # Mounts/unmounts a plugged-in USB stick at a fixed path for saCollector's
 # backup fallback (DATEN-06). Only relevant on a headless install: without
 # a desktop session, nothing else on the machine mounts removable media
-# automatically. See deploy/scripts/selbst-ableser-usb-*.sh and
-# docs/install.md's collector setup step for the full install procedure —
+# automatically. See deploy/scripts/selbst-ableser-usb-*.sh —
 # these scripts must be installed to /usr/local/bin first, and udisks2
 # disabled, or this rule fires against a script that isn't there.
 #

@@ -75,8 +75,8 @@ func TestEffectiveBuildingKWhFactorsDefault(t *testing.T) {
 	if got := (Building{HeatingKWhPerUnit: 1.42}).EffectiveHeatingKWhPerUnit(); got != 1.42 {
 		t.Errorf("EffectiveHeatingKWhPerUnit = %v, want 1.42", got)
 	}
-	if got := (Building{}).EffectiveHotWaterKWhPerM3(); got != 125 {
-		t.Errorf("EffectiveHotWaterKWhPerM3 of an unset building = %v, want 125 (§9 HeizkostenV at 60 °C)", got)
+	if got := (Building{}).EffectiveHotWaterKWhPerM3(); got != 58.15 {
+		t.Errorf("EffectiveHotWaterKWhPerM3 of an unset building = %v, want 58.15 (10 to 60 °C)", got)
 	}
 	if got := (Building{HotWaterKWhPerM3: 124.3}).EffectiveHotWaterKWhPerM3(); got != 124.3 {
 		t.Errorf("EffectiveHotWaterKWhPerM3 = %v, want 124.3", got)

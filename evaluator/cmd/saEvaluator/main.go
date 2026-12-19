@@ -203,7 +203,7 @@ func setUpInstallation(dir string, reader *bufio.Reader) error {
 	if !stdinIsTerminal() {
 		return fmt.Errorf("%s is not an installation yet (no %s) and there is no terminal to set one up from — "+
 			"run `saEvaluator %s` once by hand first; the operator password it generates is shown once and "+
-			"must not end up in a service log (see docs/install.md)", dir, config.MasterDataFileName, dir)
+			"must not end up in a service log", dir, config.MasterDataFileName, dir)
 	}
 
 	fmt.Printf("%s ist noch keine Anlage.\n", dir)
@@ -442,7 +442,7 @@ func runEvaluator(args []string) error {
 // port and every interface, not an address anyone can visit. The addresses
 // worth printing are the ones that are hard to look up — a machine's own
 // place in the network, needed as soon as the UVI should be opened from a
-// phone in the same house (see docs/quickstart-win.md's firewall note).
+// phone in the same house.
 func printReachableAt(urls []string) {
 	if len(urls) == 0 {
 		return
@@ -657,8 +657,7 @@ func runBackup(args []string) error {
 // The target directory is taken literally, and the five files land in it
 // under their fixed names — the same layout every installation has. The
 // usual target is a directory that does not exist yet: a fresh machine,
-// or the scratch directory docs/install.md recommends rehearsing a
-// restore against.
+// or a scratch directory to rehearse a restore against.
 func runRestore(args []string) error {
 	if len(args) != 2 {
 		return fmt.Errorf("restore: expected a backup and a target directory — for example: saEvaluator restore /media/usb /var/lib/selbst-ableser")

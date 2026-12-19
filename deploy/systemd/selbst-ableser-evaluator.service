@@ -15,8 +15,7 @@ ExecStart=/opt/selbst-ableser/saEvaluator /var/lib/selbst-ableser
 # It must already be an installation before this unit is enabled. Run
 # `/opt/selbst-ableser/saEvaluator /var/lib/selbst-ableser` once by hand
 # from a terminal first: that sets the directory up and shows the
-# generated operator password once (see docs/install.md /
-# docs/quickstart-vps.md). Started here without that having happened, it
+# generated operator password once. Started here without that having happened, it
 # fails with a clear message instead — a password printed into this
 # unit's journal would reach a much longer-lived and more widely readable
 # place than a terminal somebody is watching.

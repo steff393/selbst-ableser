@@ -13,9 +13,8 @@ Group=selbst
 # leave it out to auto-detect.
 #
 # On a separate machine from the evaluator, -evaluator MUST be the public
-# HTTPS address (the same one tenants use), not a raw http://host:8226 —
-# see docs/install.md, "Reaching the evaluator from a separate collector
-# machine": an http:// connection between two machines sends the secret
+# HTTPS address (the same one tenants use), not a raw http://host:8226:
+# an http:// connection between two machines sends the secret
 # below, and the meter data itself, in the clear.
 #
 # -name is optional and only matters once a second collector reports to
@@ -30,9 +29,8 @@ Group=selbst
 # (the root directory, since none is set here) and fail under
 # ProtectSystem=strict: no fatal error, just permanently failed settings
 # caching and a backup.db fallback that silently never actually writes
-# anywhere. See docs/install.md's collector setup step for the matching
-# `mkdir`/`chown` this path needs — it must exist and be owned by the
-# user this service runs as before it helps.
+# anywhere. This path must exist (`mkdir`) and be owned by the user this
+# service runs as (`chown`) before it helps.
 ExecStart=/opt/selbst-ableser-collector/saCollector \
   -evaluator https://YOUR-DOMAIN.EXAMPLE \
   -secret CHANGE-ME \
@@ -60,8 +58,7 @@ PrivateTmp=true
 # independent of ordinary Unix permissions, so that mount point needs
 # covering too, or writes to it fail invisibly. /media/usb is the fixed
 # mount point deploy/udev/99-selbst-ableser-usb.rules and its two mount
-# scripts always use on a headless install (see docs/install.md's collector
-# setup step) — systemd's bind mount here is recursive, so a stick
+# scripts always use on a headless install — systemd's bind mount here is recursive, so a stick
 # mounted after this service already started is still covered, as long
 # as /media/usb already existed as a directory the first time this
 # service started (the install step's mkdir handles that; the leading

@@ -126,7 +126,7 @@
 
 <section class="card">
   <h2>Datei importieren</h2>
-  <p class="hint">Nimmt eine Archiv-Datenbank (.db) entgegen — eine <code>backup.db</code> von <code>saCollector</code>, das Archiv einer anderen Installation oder einen Download von oben — oder einen Download als .json, und fügt den Inhalt in dieses Archiv ein. Bereits vorhandene, abweichende Einträge werden nie überschrieben, sondern als Konflikt gemeldet.</p>
+  <p class="hint">Nimmt eine Archiv-Datenbank (.db) entgegen — eine <code>backup.db</code> von <code>saCollector</code>, das Archiv einer anderen Installation oder einen Download von oben —, ein <code>backup.bin</code> aus der Weboberfläche eines funk-ableser oder einen Download als .json, und fügt den Inhalt in dieses Archiv ein. Bereits vorhandene, abweichende Einträge werden nie überschrieben, sondern als Konflikt gemeldet.</p>
   <form method="post" action="/operator/archive/import" enctype="multipart/form-data">
     <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
     <div class="form-row">

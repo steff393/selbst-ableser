@@ -3,11 +3,15 @@ package masterdata
 import (
 	"fmt"
 	"regexp"
+	"time"
+
+	"selbst-ableser/internal/telegram"
 )
 
 // Diagnostics is the result of validating a MasterData value. Errors block
 // saving (STAMM-05: reject entirely rather than partially adopt); Warnings
-// are reported but do not. The one remaining Warning case (a meter point
+// are reported but do not. Both are shown to the operator, so they are in
+// German. The one remaining Warning case (a meter point
 // with no meter at all yet) covers laying out an installation's rooms
 // before its devices are actually mounted — an expected, if imperfect,
 // starting state. A meter point that once had an active meter and now
@@ -32,7 +36,7 @@ func Validate(md MasterData) Diagnostics {
 	units := make(map[string]Unit, len(md.Units))
 	for _, u := range md.Units {
 		if _, dup := units[u.ID]; dup {
-			d.Errors = append(d.Errors, fmt.Sprintf("unit %q: ID is not unique", u.ID))
+			d.Errors = append(d.Errors, fmt.Sprintf("Wohnung „%s“ gibt es zweimal", u.ID))
 		}
 		units[u.ID] = u
 	}
@@ -41,11 +45,11 @@ func Validate(md MasterData) Diagnostics {
 	metersByPoint := make(map[string][]Meter)
 	for _, mp := range md.MeterPoints {
 		if _, dup := meterPointsByID[mp.ID]; dup {
-			d.Errors = append(d.Errors, fmt.Sprintf("meter point %q: ID is not unique", mp.ID))
+			d.Errors = append(d.Errors, fmt.Sprintf("Zählerplatz „%s“ gibt es zweimal", mp.ID))
 		}
 		meterPointsByID[mp.ID] = mp
 		if !mp.Kind.Known() {
-			d.Errors = append(d.Errors, fmt.Sprintf("meter point %q: unknown consumption type %d", mp.ID, int(mp.Kind)))
+			d.Errors = append(d.Errors, fmt.Sprintf("Zählerplatz „%s“: unbekannte Zählerart %d", mp.ID, int(mp.Kind)))
 		}
 		// An empty UnitID is a house meter, not a mistake: it belongs to
 		// no rentable unit and appears in no tenant's consumption
@@ -53,7 +57,7 @@ func Validate(md MasterData) Diagnostics {
 		// an error.
 		if mp.UnitID != "" {
 			if _, ok := units[mp.UnitID]; !ok {
-				d.Errors = append(d.Errors, fmt.Sprintf("meter point %q: refers to unknown unit %q", mp.ID, mp.UnitID))
+				d.Errors = append(d.Errors, fmt.Sprintf("Zählerplatz „%s“: Die Wohnung „%s“ gibt es nicht", mp.ID, mp.UnitID))
 			}
 		}
 	}
@@ -67,42 +71,42 @@ func Validate(md MasterData) Diagnostics {
 	for _, a := range md.Accesses {
 		label := a.UnitID
 		if label == "" {
-			label = "(no unit)"
+			label = "ohne Angabe"
 		}
 		if a.Token == "" {
-			d.Errors = append(d.Errors, fmt.Sprintf("access for unit %q: empty token", label))
+			d.Errors = append(d.Errors, fmt.Sprintf("Mieter von „%s“: Der Zugangscode fehlt", label))
 			continue
 		}
 		if seenTokens[a.Token] {
-			d.Errors = append(d.Errors, fmt.Sprintf("access for unit %q: token is not unique", label))
+			d.Errors = append(d.Errors, fmt.Sprintf("Mieter von „%s“: Den Zugangscode gibt es zweimal", label))
 		}
 		seenTokens[a.Token] = true
 		if _, ok := units[a.UnitID]; !ok {
-			d.Errors = append(d.Errors, fmt.Sprintf("access %s: refers to unknown unit %q", shortToken(a.Token), a.UnitID))
+			d.Errors = append(d.Errors, fmt.Sprintf("Mieter mit Zugangscode %s: Die Wohnung „%s“ gibt es nicht", shortToken(a.Token), a.UnitID))
 		}
 		if a.End != nil && a.End.Before(a.Start) {
-			d.Errors = append(d.Errors, fmt.Sprintf("access %s: ends (%s) before it starts (%s)", shortToken(a.Token), *a.End, a.Start))
+			d.Errors = append(d.Errors, fmt.Sprintf("Mieter von „%s“: Das Ende (%s) liegt vor dem Beginn (%s)", label, germanDay(*a.End), germanDay(a.Start)))
 		}
 	}
 
 	meterNumbers := make(map[string]string) // number -> meter point ID it was first seen at
 	for _, m := range md.Meters {
 		if !meterNumberPattern.MatchString(m.Number) {
-			d.Errors = append(d.Errors, fmt.Sprintf("meter %q: number must be exactly 8 digits", m.Number))
+			d.Errors = append(d.Errors, fmt.Sprintf("Zähler „%s“: Die Nummer muss genau 8 Ziffern haben", m.Number))
 		} else if firstPoint, seen := meterNumbers[m.Number]; seen && firstPoint != m.MeterPointID {
-			d.Errors = append(d.Errors, fmt.Sprintf("meter %q: appears at both meter point %q and %q", m.Number, firstPoint, m.MeterPointID))
+			d.Errors = append(d.Errors, fmt.Sprintf("Zähler „%s“ ist an zwei Zählerplätzen eingetragen, „%s“ und „%s“", m.Number, firstPoint, m.MeterPointID))
 		} else {
 			meterNumbers[m.Number] = m.MeterPointID
 		}
 
 		if _, ok := meterPointsByID[m.MeterPointID]; !ok {
-			d.Errors = append(d.Errors, fmt.Sprintf("meter %q: refers to unknown meter point %q", m.Number, m.MeterPointID))
+			d.Errors = append(d.Errors, fmt.Sprintf("Zähler „%s“: Den Zählerplatz „%s“ gibt es nicht", m.Number, m.MeterPointID))
 		}
 		if (m.RemovedAt != nil) != (m.EndReading != nil) {
-			d.Errors = append(d.Errors, fmt.Sprintf("meter %q: removal date and end reading must both be set, or neither", m.Number))
+			d.Errors = append(d.Errors, fmt.Sprintf("Zähler „%s“: Ausbaudatum und Endstand gehören zusammen, eines davon fehlt", m.Number))
 		}
 		if m.FreezeMonth != 0 && (m.FreezeMonth < 1 || m.FreezeMonth > 12) {
-			d.Errors = append(d.Errors, fmt.Sprintf("meter %q: freeze month must be between 1 and 12", m.Number))
+			d.Errors = append(d.Errors, fmt.Sprintf("Zähler „%s“: Der Stichtagsmonat muss zwischen 1 und 12 liegen", m.Number))
 		}
 
 		metersByPoint[m.MeterPointID] = append(metersByPoint[m.MeterPointID], m)
@@ -117,7 +121,7 @@ func Validate(md MasterData) Diagnostics {
 			}
 		}
 		if hasMeterPoint && u.AreaM2 <= 0 {
-			d.Errors = append(d.Errors, fmt.Sprintf("unit %q: area must be greater than zero", u.ID))
+			d.Errors = append(d.Errors, fmt.Sprintf("Wohnung „%s“: Die Wohnfläche muss größer als 0 sein", u.ID))
 		}
 	}
 
@@ -131,7 +135,7 @@ func Validate(md MasterData) Diagnostics {
 			// point sits empty between a removal and its replacement.
 			// Everything downstream treats such a point as having no
 			// readings rather than assuming one exists.
-			d.Warnings = append(d.Warnings, fmt.Sprintf("meter point %q: has no meter", mp.ID))
+			d.Warnings = append(d.Warnings, fmt.Sprintf("Zählerplatz „%s“ hat keinen Zähler", mp.ID))
 			continue
 		}
 		sortMetersByInstall(meters)
@@ -147,21 +151,30 @@ func Validate(md MasterData) Diagnostics {
 			switch {
 			case prev.RemovedAt == nil:
 				d.Errors = append(d.Errors, fmt.Sprintf(
-					"meter point %q: meter %q was never closed off (no removal date) before meter %q was installed",
+					"Zählerplatz „%s“: Zähler „%s“ hat kein Ausbaudatum, obwohl danach Zähler „%s“ eingebaut wurde",
 					mp.ID, prev.Number, m.Number))
 			case m.InstalledAt.Before(*prev.RemovedAt):
 				d.Errors = append(d.Errors, fmt.Sprintf(
-					"meter point %q: meter %q is installed before meter %q was removed (overlap)",
+					"Zählerplatz „%s“: Zähler „%s“ ist eingebaut, bevor Zähler „%s“ ausgebaut ist",
 					mp.ID, m.Number, prev.Number))
 			case prev.RemovedAt.Before(m.InstalledAt):
 				d.Errors = append(d.Errors, fmt.Sprintf(
-					"meter point %q: gap between meter %q's removal (%s) and meter %q's installation (%s)",
-					mp.ID, prev.Number, *prev.RemovedAt, m.Number, m.InstalledAt))
+					"Zählerplatz „%s“: Zwischen dem Ausbau von Zähler „%s“ (%s) und dem Einbau von Zähler „%s“ (%s) ist eine Lücke",
+					mp.ID, prev.Number, germanDay(*prev.RemovedAt), m.Number, germanDay(m.InstalledAt)))
 			}
 		}
 	}
 
 	return d
+}
+
+// germanDay is a day the way the pages write it
+func germanDay(d telegram.Day) string {
+	t, err := time.Parse(time.DateOnly, string(d))
+	if err != nil {
+		return string(d)
+	}
+	return t.Format("02.01.2006")
 }
 
 // shortToken names an access in a message without printing the token

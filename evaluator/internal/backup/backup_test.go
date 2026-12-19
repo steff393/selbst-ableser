@@ -207,7 +207,7 @@ func TestRestoreChecksEverythingBeforeCopyingAnything(t *testing.T) {
 }
 
 // TestRunAndRestoreIncludeConfigAndSecretsWhenPresent covers the backup
-// scope decided in 08-betrieb.md: config.json and secrets.json travel with
+// scope: config.json and secrets.json travel with
 // the rest of the installation when they exist, so a restore does not
 // leave the collector's push_secret or the SMTP credentials to be
 // re-entered by hand.

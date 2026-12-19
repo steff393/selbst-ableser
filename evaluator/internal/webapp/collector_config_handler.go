@@ -13,8 +13,7 @@ type collectorFilterRuleResponse struct {
 
 // collectorReport mirrors settings.Report in the collector module. The two
 // cannot share a type — the modules are separate by construction (ARCH-01)
-// — so the JSON tags are the contract, written out in
-// [07-collector.md §7.7](../../../docs/07-collector.md).
+// — so the JSON tags are the contract and must match on both sides.
 type collectorReport struct {
 	Name      string    `json:"name"`
 	Version   string    `json:"version"`

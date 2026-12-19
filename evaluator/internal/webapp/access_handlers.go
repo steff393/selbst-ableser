@@ -176,6 +176,9 @@ func parseAccessGridRows(rows []accessGridRow, units []masterdata.Unit, existing
 			}
 			end = &e
 		}
+		if end != nil && end.Before(start) {
+			return nil, 0, fmt.Sprintf("Mieter von %s: Das Ende (%s) liegt vor dem Beginn (%s).", row.UnitID, formatGridDay(*end), formatGridDay(start))
+		}
 		email := strings.TrimSpace(row.Email)
 		if email != "" && !looksLikeEmail(email) {
 			return nil, 0, fmt.Sprintf("Zugang %s: E-Mail-Adresse sieht ungültig aus.", label)

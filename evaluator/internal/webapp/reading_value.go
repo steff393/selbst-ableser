@@ -12,8 +12,7 @@ import (
 // Zählerstände werden für Wasserzähler als m³ mit Komma eingegeben und
 // angezeigt — das ist die einzige Einheit, die sonst irgendwo im Projekt
 // für Wasser auftaucht (UVI, Zählerstände-Tabelle, Diagramm). Intern
-// bleibt der rohe Gerätewert weiterhin in Litern gespeichert (siehe
-// docs/04-fachlogik.md, "Warum intern Liter?"); die Umrechnung passiert
+// bleibt der rohe Gerätewert weiterhin in Litern gespeichert; die Umrechnung passiert
 // ausschließlich an den Rändern, wo ein Mensch tippt oder liest.
 //
 // Ein Heizkostenverteiler hat keine Nachkommastellen und kein

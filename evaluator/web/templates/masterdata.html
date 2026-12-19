@@ -32,10 +32,10 @@
         die Summe aller HKV-Einheiten im selben Zeitraum — am besten gemittelt über mehrere Jahre.
         Einen allgemeinen Standardwert gibt es nicht, ohne Abrechnung bleibt es bei 1.</span></label>
       <label>kWh je m³ (Warmwasser) <input type="number" step="0.001" min="0" name="hot_water_kwh_per_m3" value="{{.Building.EffectiveHotWaterKWhPerM3}}" required>
-        <span class="sa-why">Aus der Heizkostenabrechnung: Energie für die Warmwasserbereitung (kWh)
-        geteilt durch die Warmwassermenge (m³), am besten gemittelt über mehrere Jahre. Ohne
-        Abrechnung nach §9 HeizkostenV: 2,5 × (Warmwassertemperatur − 10) — bei 60 °C sind das
-        125 (Standardwert), bei 55 °C 112,5.</span></label>
+        <span class="sa-why">1,163 × (Warmwassertemperatur − 10) nach VDI 2077 Blatt 3.2, wie bei den
+        meisten Messdiensten — bei 60 °C sind das 58,15 (Standardwert). Oder aus der
+        Heizkostenabrechnung: Energie für die Warmwasserbereitung (kWh) geteilt durch die
+        Warmwassermenge (m³), am besten über mehrere Jahre.</span></label>
       <label>Verbrauchsinformation <select name="uvi_format">
           <option value="full"{{if not .Building.UVICompact}} selected{{end}}>Ausführlich</option>
           <option value="compact"{{if .Building.UVICompact}} selected{{end}}>Kompakt</option>

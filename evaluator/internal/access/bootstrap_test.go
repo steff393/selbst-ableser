@@ -23,6 +23,9 @@ func TestBootstrapCreatesEmptyInstallation(t *testing.T) {
 	if len(md.Units) != 0 || len(md.Meters) != 0 {
 		t.Errorf("a freshly bootstrapped installation should be empty, got %+v", md)
 	}
+	if !md.Building.UVICompact {
+		t.Error("a new installation should start with the compact UVI")
+	}
 }
 
 // TestBootstrapRejectsTokenShapedPassword: a password LooksLikeAccessToken

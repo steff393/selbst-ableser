@@ -9,6 +9,7 @@ package correction
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 
 	"selbst-ableser/internal/archive"
@@ -26,6 +27,9 @@ import (
 // already displayed (Zählerstände, exports); the audit log separately
 // records who made the correction and why.
 const RSSI = 127
+
+// ErrKey: the template telegram cannot be decrypted with the meter's key
+var ErrKey = errors.New("correction: template telegram is not decryptable with this key")
 
 // IsMarked reports whether e carries the correction RSSI marker.
 func IsMarked(e archive.Entry) bool {
@@ -55,7 +59,7 @@ func Build(template archive.Entry, key [16]byte, newValue int64) (rawHex string,
 
 	result := crypto.Decrypt(frame, key)
 	if !result.Outcome.Evaluable() {
-		return "", 0, fmt.Errorf("correction: template telegram is not decryptable with this key")
+		return "", 0, ErrKey
 	}
 
 	oldValue, err = patchCurrentValue(frame, result.Payload, newValue)

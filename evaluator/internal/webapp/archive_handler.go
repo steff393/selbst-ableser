@@ -101,8 +101,9 @@ func (a *App) archivePageData(sess *access.Session, errMsg string) (archivePageD
 // handleArchiveImport merges a previously exported archive into this
 // installation's live archive: an archive-schema SQLite file (a
 // saCollector backup.db, another installation's archive.db, or this page's
-// own .db download — the schema is identical either way), or this page's
-// JSON download; archive.ImportFile tells them apart by content. Uploaded content is only ever read from a throwaway copy;
+// own .db download — the schema is identical either way), a funk-ableser's
+// backup.bin, or this page's JSON download; archive.ImportFile tells them
+// apart by content. Uploaded content is only ever read from a throwaway copy;
 // the operator's own original file is never touched by this. Conflicting
 // entries (DATEN-03: an existing entry for a closed day that differs from
 // the one being imported) are reported, never silently overwritten — see
@@ -151,8 +152,15 @@ func (a *App) handleArchiveImport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	report, err := archive.ImportFile(a.Store, tmpPath)
-	if err != nil {
-		a.renderArchivePageWithError(w, sess, "Import fehlgeschlagen: die Datei ist weder eine Archiv-Datenbank (.db) noch ein Archiv-Download als .json.")
+	switch {
+	case errors.Is(err, archive.ErrNewerFormat):
+		a.renderArchivePageWithError(w, sess, "Import fehlgeschlagen: das Backup stammt von einer neueren Firmware. Bitte dieses Programm aktualisieren.")
+		return
+	case errors.Is(err, archive.ErrDamaged):
+		a.renderArchivePageWithError(w, sess, "Import fehlgeschlagen: das Backup ist unvollständig oder beschädigt.")
+		return
+	case err != nil:
+		a.renderArchivePageWithError(w, sess, "Import fehlgeschlagen: die Datei ist weder eine Archiv-Datenbank (.db) noch ein Backup des funk-ableser (.bin) noch ein Archiv-Download als .json.")
 		return
 	}
 
@@ -350,7 +358,12 @@ func (a *App) handleArchiveCorrect(w http.ResponseWriter, r *http.Request) {
 
 	newHex, oldValue, err := correction.Build(template, meter.AESKey, newValue)
 	if err != nil {
-		a.renderArchivePageWithError(w, sess, "Korrektur fehlgeschlagen: "+err.Error())
+		a.logger().Info("archive correction", "meter", meterID, "day", day, "err", err)
+		msg := "Korrektur fehlgeschlagen: Der Zählerstand im archivierten Telegramm lässt sich nicht ändern."
+		if errors.Is(err, correction.ErrKey) {
+			msg = "Korrektur fehlgeschlagen: Der AES-Schlüssel in den Stammdaten passt nicht zum archivierten Telegramm."
+		}
+		a.renderArchivePageWithError(w, sess, msg)
 		return
 	}
 

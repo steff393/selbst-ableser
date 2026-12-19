@@ -29,9 +29,9 @@ type MigrationReport struct {
 	Issues           []MigrationIssue
 }
 
-// ErrUnknownFormat is ImportFile's answer to a file that is neither an
-// archive-schema SQLite database nor the JSON the archive download writes.
-var ErrUnknownFormat = errors.New("archive: neither an archive database nor an archive JSON file")
+// ErrUnknownFormat is ImportFile's answer to a file that is none of the
+// formats it takes.
+var ErrUnknownFormat = errors.New("archive: neither an archive database, a backup.bin nor an archive JSON file")
 
 // sqliteMagic is the fixed first 16 bytes of every SQLite database file.
 var sqliteMagic = []byte("SQLite format 3\x00")
@@ -46,11 +46,12 @@ var jsonLeadIn = string([]rune{' ', 0x09, 0x0A, 0x0D, 0xFEFF})
 // than overwritten, so importing the same file twice — or two files that
 // overlap — is always safe. sourcePath is only ever read, never modified.
 //
-// Two formats are accepted, told apart by content rather than by file
+// Three formats are accepted, told apart by content rather than by file
 // name: an archive-schema SQLite database (a collector's backup.db,
-// another installation's archive.db, or the archive download's .db), and
-// the JSON array the archive download writes (see WriteJSON) — so that an
-// excerpt kept as readable text can still be brought back.
+// another installation's archive.db, or the archive download's .db), the
+// funk-ableser's backup.bin (see EntriesFromBackupBin), and the JSON array
+// the archive download writes (see WriteJSON) — so that an excerpt kept as
+// readable text can still be brought back.
 func ImportFile(dest *Store, sourcePath string) (MigrationReport, error) {
 	var report MigrationReport
 
@@ -63,6 +64,11 @@ func ImportFile(dest *Store, sourcePath string) (MigrationReport, error) {
 	switch {
 	case bytes.Equal(head, sqliteMagic):
 		entries, err = entriesFromDatabase(sourcePath)
+	case bytes.HasPrefix(head, backupBinMagic):
+		var b []byte
+		if b, err = os.ReadFile(sourcePath); err == nil {
+			entries, report.Issues, err = EntriesFromBackupBin(b)
+		}
 	case bytes.HasPrefix(bytes.TrimLeft(head, jsonLeadIn), []byte("[")):
 		entries, err = entriesFromJSON(sourcePath, &report)
 	default:

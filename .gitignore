@@ -13,8 +13,8 @@ go.work.sum
 secrets.json
 .DS_Store
 
-# test/ is otherwise a gitignored, per-user runtime data directory (see
-# docs/quickstart-win.md) — these two are the exception: a checked-in demo
+# test/ is otherwise a gitignored, per-user runtime data directory —
+# these two are the exception: a checked-in demo
 # dataset so a fresh clone works without any setup (operator password
 # TEST-TEST-TEST-TEST, see docs/quickstart.md). They are the only two an
 # installation cannot produce by itself: config.json has a documented
